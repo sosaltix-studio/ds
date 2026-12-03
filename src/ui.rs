@@ -2,7 +2,7 @@ use crate::assets::Assets;
 use crate::audio::AudioManager;
 use crate::input::GameInput;
 use crate::logs::BOOT_LOGS;
-use crate::objects::Weapon;
+use crate::weapons::Weapon;
 use crate::player::Player;
 use macroquad::prelude::*;
 use std::collections::VecDeque;
@@ -432,7 +432,7 @@ fn draw_ui_text(font: &Font, text: &str, x: f32, y: f32, font_size: u16, color: 
 
 pub fn draw_ui(assets: &Assets, player: &Player, ammo_text: &str) {
     if matches!(
-        player.weapon,
+        player.char.weapon,
         Weapon::Pistol | Weapon::Rifle | Weapon::Shotgun
     ) {
         draw_ui_text(
