@@ -35,9 +35,9 @@ mod audio;
 #[cfg(target_arch = "wasm32")]
 mod web_audio;
 
-mod effect;
+mod effects;
 
-mod time_fx;
+mod time;
 
 mod input;
 

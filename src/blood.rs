@@ -140,8 +140,8 @@ impl BloodPool {
         }
     }
 
-    pub fn update(&mut self, dt: f32) {
-        self.age += dt;
+    pub fn update(&mut self, game_dt: f32) {
+        self.age += game_dt;
     }
 
     pub fn draw(&self) {
@@ -188,9 +188,9 @@ impl BloodManager {
         self.pools.push(BloodPool::new(pos));
     }
 
-    pub fn update(&mut self, dt: f32) {
+    pub fn update(&mut self, game_dt: f32) {
         for pool in &mut self.pools {
-            pool.update(dt);
+            pool.update(game_dt);
         }
     }
 

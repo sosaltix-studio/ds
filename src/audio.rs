@@ -7,6 +7,8 @@ use kira::{
     sound::static_sound::StaticSoundHandle,
 };
 
+use crate::time::TimeManager;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GameSound {
     Ak47,
@@ -172,15 +174,14 @@ impl KiraBackend {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn load_kira_backend() -> Option<KiraBackend> {
-    let manager = match KiraAudioManager::<kira::DefaultBackend>::new(
-        AudioManagerSettings::default(),
-    ) {
-        Ok(manager) => manager,
-        Err(error) => {
-            eprintln!("звук отключён: не удалось запустить аудиовыход: {error}");
-            return None;
-        }
-    };
+    let manager =
+        match KiraAudioManager::<kira::DefaultBackend>::new(AudioManagerSettings::default()) {
+            Ok(manager) => manager,
+            Err(error) => {
+                eprintln!("звук отключён: не удалось запустить аудиовыход: {error}");
+                return None;
+            }
+        };
 
     let sounds = match load_sounds() {
         Ok(sounds) => sounds,
@@ -342,14 +343,19 @@ impl AudioManager {
         }
     }
 
-    pub fn update(&mut self, real_dt: f32, time_slow_active: bool) {
-        self.slow_playback = time_slow_active;
+    pub fn update(&mut self, time_manager: &TimeManager) {
+        let real_dt = time_manager.real_dt;
+        self.slow_playback = time_manager.time_slowed;
 
-        let duck_target = if time_slow_active { DUCK_VOLUME } else { 1.0 };
+        let duck_target = if time_manager.time_slowed {
+            DUCK_VOLUME
+        } else {
+            1.0
+        };
         let duck_step = (DUCK_SPEED * real_dt).min(1.0);
         self.duck += (duck_target - self.duck) * duck_step;
 
-        if time_slow_active {
+        if time_manager.time_slowed {
             if !self.time_loop_playing {
                 self.time_loop_playing = true;
                 self.time_loop_fade = 0.0;
