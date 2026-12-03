@@ -42,14 +42,28 @@ pub struct TilemapManager {
     map_rect: Rect,
     collision_grid: Box<[bool]>,
     cost_map: Vec<u16>,
-    distance_map: Vec<u16>,
-    flow_field: Vec<Vec2>,
     grid_width: usize,
     grid_height: usize,
     inv_cell_w: f32,
     inv_cell_h: f32,
-    last_target_tile: (usize, usize),
     pub static_lights: Vec<Light>,
+}
+
+const PATH_NEIGHBORS: [(isize, isize, u32); 8] = [
+    (-1, 0, 10),
+    (1, 0, 10),
+    (0, -1, 10),
+    (0, 1, 10),
+    (-1, -1, 14),
+    (1, -1, 14),
+    (-1, 1, 14),
+    (1, 1, 14),
+];
+
+fn path_heuristic(x: usize, y: usize, goal_x: usize, goal_y: usize) -> u32 {
+    let dx = x.abs_diff(goal_x) as u32;
+    let dy = y.abs_diff(goal_y) as u32;
+    10 * dx.max(dy) + 4 * dx.min(dy)
 }
 
 impl TilemapManager {
@@ -151,147 +165,200 @@ impl TilemapManager {
             map_rect,
             collision_grid: collision_grid.into_boxed_slice(),
             cost_map,
-            distance_map: vec![u16::MAX; grid_len],
-            flow_field: vec![Vec2::ZERO; grid_len],
             grid_width: config.width,
             grid_height: config.height,
             inv_cell_w,
             inv_cell_h,
-            last_target_tile: (usize::MAX, usize::MAX),
             static_lights,
         }
     }
 
-    pub fn update_flow_field(&mut self, target_pos: Vec2) {
-        if self.collision_grid.is_empty() {
-            return;
-        }
-
-        let target_x = ((target_pos.x * self.inv_cell_w) as usize).clamp(0, self.grid_width - 1);
-        let target_y = ((target_pos.y * self.inv_cell_h) as usize).clamp(0, self.grid_height - 1);
-        if self.last_target_tile == (target_x, target_y) {
-            return;
-        }
-        self.last_target_tile = (target_x, target_y);
-
-        self.distance_map.fill(u16::MAX);
-        self.flow_field.fill(Vec2::ZERO);
-
-        let mut heap = BinaryHeap::new();
-        let start_idx = target_y * self.grid_width + target_x;
-
-        self.distance_map[start_idx] = 0;
-        heap.push(Reverse((0u32, target_x, target_y)));
-
-        let neighbors: [(isize, isize, u32); 8] = [
-            (-1, 0, 10),
-            (1, 0, 10),
-            (0, -1, 10),
-            (0, 1, 10),
-            (-1, -1, 14),
-            (1, -1, 14),
-            (-1, 1, 14),
-            (1, 1, 14),
-        ];
-
-        while let Some(Reverse((dist, x, y))) = heap.pop() {
-            let curr_idx = y * self.grid_width + x;
-            if dist > self.distance_map[curr_idx] as u32 {
-                continue;
-            }
-
-            for (dx, dy, move_cost) in neighbors {
-                let nx = x as isize + dx;
-                let ny = y as isize + dy;
-
-                if nx >= 0
-                    && nx < self.grid_width as isize
-                    && ny >= 0
-                    && ny < self.grid_height as isize
-                {
-                    let unx = nx as usize;
-                    let uny = ny as usize;
-
-                    if dx != 0 && dy != 0 {
-                        let wall1 = (y as usize) * self.grid_width + unx;
-                        let wall2 = uny * self.grid_width + (x as usize);
-                        if self.collision_grid[wall1] || self.collision_grid[wall2] {
-                            continue;
-                        }
-                    }
-
-                    let n_idx = uny * self.grid_width + unx;
-                    let tile_cost = self.cost_map[n_idx] as u32;
-
-                    if tile_cost != u16::MAX as u32 {
-                        let new_dist = dist.saturating_add(tile_cost * move_cost);
-                        if new_dist < self.distance_map[n_idx] as u32 {
-                            self.distance_map[n_idx] = new_dist.min(u16::MAX as u32) as u16;
-                            heap.push(Reverse((new_dist, unx, uny)));
-                        }
-                    }
-                }
-            }
-        }
-
-        for y in 0..self.grid_height {
-            for x in 0..self.grid_width {
-                let idx = y * self.grid_width + x;
-                if self.collision_grid[idx] || self.distance_map[idx] == u16::MAX {
-                    continue;
-                }
-
-                let mut min_dist = self.distance_map[idx];
-                let mut best_dir = Vec2::ZERO;
-
-                for dx in -1..=1 {
-                    for dy in -1..=1 {
-                        if dx == 0 && dy == 0 {
-                            continue;
-                        }
-                        let nx = x as isize + dx;
-                        let ny = y as isize + dy;
-
-                        if nx >= 0
-                            && nx < self.grid_width as isize
-                            && ny >= 0
-                            && ny < self.grid_height as isize
-                        {
-                            if dx != 0 && dy != 0 {
-                                let wall_x = (y as isize) * (self.grid_width as isize) + nx;
-                                let wall_y = ny * (self.grid_width as isize) + (x as isize);
-                                if self.collision_grid[wall_x as usize]
-                                    || self.collision_grid[wall_y as usize]
-                                {
-                                    continue;
-                                }
-                            }
-
-                            let n_idx = (ny as usize) * self.grid_width + (nx as usize);
-                            let dist = self.distance_map[n_idx];
-
-                            if dist < min_dist {
-                                min_dist = dist;
-                                best_dir = Vec2::new(dx as f32, dy as f32);
-                            }
-                        }
-                    }
-                }
-
-                self.flow_field[idx] = best_dir.normalize_or_zero();
-            }
-        }
-    }
-
-    pub fn get_flow_direction(&self, world_pos: Vec2) -> Vec2 {
-        if self.collision_grid.is_empty() {
-            return Vec2::ZERO;
+    pub fn tile_of(&self, world_pos: Vec2) -> (usize, usize) {
+        if self.grid_width == 0 || self.grid_height == 0 {
+            return (0, 0);
         }
 
         let x = ((world_pos.x * self.inv_cell_w) as usize).clamp(0, self.grid_width - 1);
         let y = ((world_pos.y * self.inv_cell_h) as usize).clamp(0, self.grid_height - 1);
+        (x, y)
+    }
 
-        self.flow_field[y * self.grid_width + x]
+    fn tile_center(&self, x: usize, y: usize) -> Vec2 {
+        vec2(
+            (x as f32 + 0.5) / self.inv_cell_w,
+            (y as f32 + 0.5) / self.inv_cell_h,
+        )
+    }
+
+    pub fn find_path(&self, start: Vec2, goal: Vec2) -> Vec<Vec2> {
+        if self.collision_grid.is_empty() {
+            return Vec::new();
+        }
+
+        let (start_x, start_y) = self.tile_of(start);
+        let (mut goal_x, mut goal_y) = self.tile_of(goal);
+
+        if self.collision_grid[goal_y * self.grid_width + goal_x] {
+            match self.nearest_walkable(goal_x, goal_y) {
+                Some((x, y)) => {
+                    goal_x = x;
+                    goal_y = y;
+                }
+                None => return Vec::new(),
+            }
+        }
+
+        let start_idx = start_y * self.grid_width + start_x;
+        let goal_idx = goal_y * self.grid_width + goal_x;
+        if start_idx == goal_idx {
+            return Vec::new();
+        }
+
+        let grid_len = self.collision_grid.len();
+        let mut g_score = vec![u32::MAX; grid_len];
+        let mut came_from = vec![u32::MAX; grid_len];
+        let mut closed = vec![false; grid_len];
+        let mut heap = BinaryHeap::new();
+
+        g_score[start_idx] = 0;
+        heap.push(Reverse((
+            path_heuristic(start_x, start_y, goal_x, goal_y),
+            start_idx,
+        )));
+
+        while let Some(Reverse((_, idx))) = heap.pop() {
+            if closed[idx] {
+                continue;
+            }
+            closed[idx] = true;
+
+            if idx == goal_idx {
+                break;
+            }
+
+            let x = idx % self.grid_width;
+            let y = idx / self.grid_width;
+
+            for (dx, dy, move_cost) in PATH_NEIGHBORS {
+                let nx = x as isize + dx;
+                let ny = y as isize + dy;
+                if nx < 0
+                    || nx >= self.grid_width as isize
+                    || ny < 0
+                    || ny >= self.grid_height as isize
+                {
+                    continue;
+                }
+
+                let nx = nx as usize;
+                let ny = ny as usize;
+
+                if dx != 0 && dy != 0 {
+                    let side_x = y * self.grid_width + nx;
+                    let side_y = ny * self.grid_width + x;
+                    if self.collision_grid[side_x] || self.collision_grid[side_y] {
+                        continue;
+                    }
+                }
+
+                let n_idx = ny * self.grid_width + nx;
+                let tile_cost = self.cost_map[n_idx];
+                if tile_cost == u16::MAX {
+                    continue;
+                }
+
+                let new_g = g_score[idx].saturating_add(tile_cost as u32 * move_cost);
+                if new_g < g_score[n_idx] {
+                    g_score[n_idx] = new_g;
+                    came_from[n_idx] = idx as u32;
+                    let f = new_g.saturating_add(path_heuristic(nx, ny, goal_x, goal_y));
+                    heap.push(Reverse((f, n_idx)));
+                }
+            }
+        }
+
+        if came_from[goal_idx] == u32::MAX {
+            return Vec::new();
+        }
+
+        let mut cells = Vec::new();
+        let mut current = goal_idx;
+        while current != start_idx {
+            cells.push(current);
+            current = came_from[current] as usize;
+        }
+        cells.reverse();
+
+        cells
+            .into_iter()
+            .map(|idx| {
+                let x = idx % self.grid_width;
+                let y = idx / self.grid_width;
+                self.tile_center(x, y)
+            })
+            .collect()
+    }
+
+    fn nearest_walkable(&self, x: usize, y: usize) -> Option<(usize, usize)> {
+        for radius in 1..=4isize {
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    if dx.abs() != radius && dy.abs() != radius {
+                        continue;
+                    }
+
+                    let nx = x as isize + dx;
+                    let ny = y as isize + dy;
+                    if nx < 0
+                        || nx >= self.grid_width as isize
+                        || ny < 0
+                        || ny >= self.grid_height as isize
+                    {
+                        continue;
+                    }
+
+                    let nx = nx as usize;
+                    let ny = ny as usize;
+                    if !self.collision_grid[ny * self.grid_width + nx] {
+                        return Some((nx, ny));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn has_clear_path(&self, start: Vec2, end: Vec2, half_extents: Vec2) -> bool {
+        if self.collision_grid.is_empty() {
+            return true;
+        }
+
+        let dir = end - start;
+        let dist = dir.length();
+        if dist < 0.001 {
+            return true;
+        }
+
+        let steps = (dist / 6.0).ceil() as usize;
+        let step = dir / steps as f32;
+        let mut pos = start;
+
+        for i in 0..=steps {
+            let rect = Rect::new(
+                pos.x - half_extents.x,
+                pos.y - half_extents.y,
+                half_extents.x * 2.0,
+                half_extents.y * 2.0,
+            );
+            if self.check_collision(rect) {
+                return false;
+            }
+            if i < steps {
+                pos += step;
+            }
+        }
+
+        true
     }
 
     pub fn check_collision(&self, entity_rect: Rect) -> bool {
@@ -420,19 +487,10 @@ impl WorldManager {
 
     pub fn switch_to(&mut self, map_id: MapId) {
         self.current_map = map_id;
-        self.get_active_mut().last_target_tile = (usize::MAX, usize::MAX);
     }
 
     pub fn get_active(&self) -> &TilemapManager {
         &self.maps[self.current_map as usize]
-    }
-
-    pub fn get_active_mut(&mut self) -> &mut TilemapManager {
-        &mut self.maps[self.current_map as usize]
-    }
-
-    pub fn update_flow_field(&mut self, target_pos: Vec2) {
-        self.get_active_mut().update_flow_field(target_pos);
     }
 
     pub fn draw(&self) {
