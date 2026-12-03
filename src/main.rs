@@ -13,8 +13,11 @@ mod ui;
 // Текстуры
 mod assets;
 
-// Объекты
-mod objects;
+// Пули
+mod bullets;
+
+// Оружие
+mod weapons;
 
 // NPC
 mod enemy;

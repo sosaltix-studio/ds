@@ -1,4 +1,4 @@
-use crate::objects::Bullet;
+use crate::bullets::Bullet;
 use macroquad::prelude::*;
 use miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 
