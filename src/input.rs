@@ -1,6 +1,5 @@
+use crate::scene::Scene;
 use macroquad::prelude::*;
-
-use crate::enemy::Enemy;
 
 pub const LOCK_RADIUS: f32 = 100.0;
 
@@ -17,34 +16,31 @@ impl VirtualCursor {
         }
     }
 
-    pub fn update(
-        &mut self,
-        player_is_dead: bool,
-        raw_world_pos: Vec2,
-        enemies: &[Enemy],
-        toggle_lock_on: bool,
-    ) {
-        if player_is_dead {
-            self.reset(raw_world_pos);
+    pub fn update(&mut self, scene: &Scene, input: &GameInput) {
+        if scene.player.char.is_dead {
+            self.reset(input.raw_aim_world_pos);
             return;
         }
 
         if let Some(idx) = self.locked_enemy_idx {
-            if idx >= enemies.len() || enemies[idx].is_dead || enemies[idx].is_knock {
+            if idx >= scene.enemies.len()
+                || scene.enemies[idx].char.is_dead
+                || scene.enemies[idx].char.knock.is_active()
+            {
                 self.locked_enemy_idx = None;
             }
         }
 
-        if toggle_lock_on {
+        if input.toggle_lock_on {
             if self.locked_enemy_idx.is_some() {
                 self.locked_enemy_idx = None;
             } else {
                 let mut closest_idx = None;
                 let mut min_dist = LOCK_RADIUS;
 
-                for (idx, enemy) in enemies.iter().enumerate() {
-                    if !enemy.is_dead {
-                        let dist = raw_world_pos.distance(enemy.pos);
+                for (idx, enemy) in scene.enemies.iter().enumerate() {
+                    if !enemy.char.is_dead {
+                        let dist = input.raw_aim_world_pos.distance(enemy.char.pos);
                         if dist < min_dist {
                             min_dist = dist;
                             closest_idx = Some(idx);
@@ -56,9 +52,9 @@ impl VirtualCursor {
         }
 
         if let Some(idx) = self.locked_enemy_idx {
-            self.world_pos = enemies[idx].pos;
+            self.world_pos = scene.enemies[idx].char.pos;
         } else {
-            self.world_pos = raw_world_pos;
+            self.world_pos = input.raw_aim_world_pos;
         }
     }
 
@@ -90,7 +86,6 @@ pub struct GameInput {
     pub look_around: bool,
     pub restart_pressed: bool,
     pub ability_pressed: bool,
-    pub debug_toggle_effect: bool,
 }
 
 pub fn collect_input(camera: &Camera2D) -> GameInput {
@@ -133,6 +128,5 @@ fn collect_pc_input(camera: &Camera2D) -> GameInput {
         look_around: is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift),
         restart_pressed: is_key_pressed(KeyCode::R),
         ability_pressed: is_key_down(KeyCode::Space),
-        debug_toggle_effect: is_key_pressed(KeyCode::T),
     }
 }

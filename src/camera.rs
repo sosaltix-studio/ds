@@ -1,4 +1,4 @@
-use crate::effect::{TimeSlowEffect, TripEffect};
+use crate::{effects::TimeSlowEffect, time::TimeManager};
 use macroquad::prelude::*;
 
 pub const MAX_LOOK_OFFSET: f32 = 300.0;
@@ -14,9 +14,6 @@ pub struct CameraManager {
     shake_duration: f32,
     shake_intensity: f32,
 
-    pub story_effect_active: bool,
-    pub story_effect_timer: f32,
-    pub trip_effect: TripEffect,
     pub time_slow: TimeSlowEffect,
 
     scene_target: RenderTarget,
@@ -36,9 +33,6 @@ impl CameraManager {
             shake_timer: 0.0,
             shake_duration: 0.0,
             shake_intensity: 0.0,
-            story_effect_active: false,
-            story_effect_timer: 0.0,
-            trip_effect: TripEffect::new(),
             time_slow: TimeSlowEffect::new(),
             scene_target,
         }
@@ -86,18 +80,6 @@ impl CameraManager {
         vec2(x, y)
     }
 
-    pub fn set_story_effect(&mut self, active: bool) {
-        self.story_effect_active = active;
-        self.trip_effect.toggle(active);
-        if !active {
-            self.story_effect_timer = 0.0;
-        }
-    }
-
-    pub fn toggle_story_effect(&mut self) {
-        self.set_story_effect(!self.story_effect_active);
-    }
-
     pub fn set_time_slow_active(&mut self, active: bool) {
         self.time_slow.set_active(active);
     }
@@ -111,8 +93,7 @@ impl CameraManager {
         player_pos: Vec2,
         aim_world_pos: Vec2,
         look_around: bool,
-        dt: f32,
-        real_dt: f32,
+        time_manager: &TimeManager,
     ) {
         self.update_zoom();
 
@@ -128,12 +109,12 @@ impl CameraManager {
         };
         let desired_target = self.clamp_to_bounds(desired_target);
 
-        let factor = 1.0 - (-CAMERA_SMOOTH_SPEED * dt).exp();
+        let factor = 1.0 - (-CAMERA_SMOOTH_SPEED * time_manager.game_dt).exp();
         self.target_pos = self.clamp_to_bounds(self.target_pos.lerp(desired_target, factor));
 
         let mut shake_offset = Vec2::ZERO;
         if self.shake_timer > 0.0 {
-            self.shake_timer -= dt;
+            self.shake_timer -= time_manager.game_dt;
             let progress = (self.shake_timer / self.shake_duration).max(0.0);
             let current_intensity = self.shake_intensity * progress;
 
@@ -143,15 +124,7 @@ impl CameraManager {
             );
         }
 
-        if self.story_effect_active || self.trip_effect.intensity > 0.0 {
-            self.story_effect_timer += dt;
-            let wave_x = (self.story_effect_timer * 2.0).sin() * 4.0 * self.trip_effect.intensity;
-            let wave_y = (self.story_effect_timer * 2.0).cos() * 4.0 * self.trip_effect.intensity;
-            shake_offset += vec2(wave_x, wave_y);
-        }
-
-        self.trip_effect.update(dt);
-        self.time_slow.update(real_dt);
+        self.time_slow.update(time_manager.real_dt);
         self.sync_scene_target();
 
         // Тряска тоже не должна выводить камеру за пределы локации.
@@ -170,7 +143,7 @@ impl CameraManager {
     }
 
     fn post_active(&self) -> bool {
-        self.trip_effect.intensity > 0.0 || self.time_slow.is_active()
+        self.time_slow.is_active()
     }
 
     pub fn begin_render(&mut self) {
@@ -195,17 +168,7 @@ impl CameraManager {
         }
 
         let scene = self.scene_target.texture.clone();
-        let slow_active = self.time_slow.is_active();
-
-        if self.trip_effect.intensity > 0.0 {
-            // Шейдер замедления применяется прямо при накоплении trip-трейла,
-            // поэтому отдельный out_target не нужен.
-            let time_slow = if slow_active { Some(&self.time_slow) } else { None };
-            self.trip_effect.render_to_screen(&scene, time_slow);
-        } else if slow_active {
-            // Только замедление: один полноэкранный проход сразу в экран.
-            self.time_slow.draw_to_screen(&scene);
-        }
+        self.time_slow.draw_to_screen(&scene);
 
         self.camera.render_target = None;
     }

@@ -1,8 +1,7 @@
-use crate::blood::BloodManager;
 use crate::enemy::Enemy;
-use crate::objects::{Bullet, DroppedWeapon, Weapon};
-use crate::player::Player;
-use crate::tilemap::{MapId, WorldManager};
+use crate::scene::Scene;
+use crate::tilemap::MapId;
+use crate::weapons::{DroppedWeapon, Weapon};
 use macroquad::prelude::*;
 
 #[derive(Clone)]
@@ -32,7 +31,7 @@ impl Level {
                 map_id: MapId::Level1_1,
                 player_start: vec2(88.0, 528.0),
                 enemies: vec![
-                    Enemy::new(vec2(342.0, 900.0), Weapon::Pipe, vec2(1.0, 0.0)),
+                    Enemy::new(vec2(342.0, 900.0), Weapon::Fists, vec2(1.0, 0.0)),
                     Enemy::new(vec2(540.0, 360.0), Weapon::Knife, vec2(0.0, 1.0)),
                     Enemy::new(vec2(990.0, 220.0), Weapon::Shotgun, vec2(0.0, 0.0)),
                     Enemy::new(vec2(990.0, 855.0), Weapon::Pipe, vec2(1.0, 0.0)),
@@ -42,12 +41,7 @@ impl Level {
                     Enemy::new(vec2(1890.0, 405.0), Weapon::Pipe, vec2(0.0, 0.0)),
                     Enemy::new(vec2(1890.0, 900.0), Weapon::Knife, vec2(0.0, 0.0)),
                 ],
-                dropped_weapons: vec![DroppedWeapon::new(
-                    vec2(250.0, 200.0),
-                    Weapon::Shotgun,
-                    6,
-                    0.0,
-                )],
+                dropped_weapons: vec![DroppedWeapon::new(vec2(250.0, 200.0), Weapon::Pipe, 0, 0.0)],
                 exit_trigger: Rect::new(750.0, 100.0, 80.0, 80.0),
                 next_map: Some(MapId::House),
                 next_player_pos: vec2(91.0, 91.0),
@@ -100,26 +94,24 @@ impl Level {
     }
 }
 
-pub fn handle_location_switch(
-    current_level: &mut Level,
-    world_manager: &mut WorldManager,
-    player: &mut Player,
-    enemies: &mut Vec<Enemy>,
-    dropped_weapons: &mut Vec<DroppedWeapon>,
-    bullets: &mut Vec<Bullet>,
-    blood_pools: &mut BloodManager,
-) {
-    if current_level.exit_trigger.contains(player.pos) && !player.is_executing && !player.is_dead {
-        if let Some(next_map) = current_level.next_map {
-            let target_pos = current_level.next_player_pos;
-            *current_level = Level::get(next_map);
+pub fn handle_map_switch(scene: &mut Scene) {
+    if scene
+        .current_level
+        .exit_trigger
+        .contains(scene.player.char.pos)
+        && !scene.player.is_executing
+        && !scene.player.char.is_dead
+    {
+        if let Some(next_map) = scene.current_level.next_map {
+            let target_pos = scene.current_level.next_player_pos;
+            scene.current_level = Level::get(next_map);
 
-            world_manager.switch_to(current_level.map_id);
-            player.pos = target_pos;
-            *enemies = current_level.enemies.clone();
-            *dropped_weapons = current_level.dropped_weapons.clone();
-            bullets.clear();
-            blood_pools.clear();
+            scene.world_manager.switch_to(scene.current_level.map_id);
+            scene.player.char.pos = target_pos;
+            scene.enemies = scene.current_level.enemies.clone();
+            scene.dropped_weapons = scene.current_level.dropped_weapons.clone();
+            scene.bullets.clear();
+            scene.blood_pools.clear();
         }
     }
 }

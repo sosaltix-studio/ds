@@ -13,8 +13,11 @@ mod ui;
 // Текстуры
 mod assets;
 
-// Объекты
-mod objects;
+// Пули
+mod bullets;
+
+// Оружие
+mod weapons;
 
 // NPC
 mod enemy;
@@ -32,9 +35,9 @@ mod audio;
 #[cfg(target_arch = "wasm32")]
 mod web_audio;
 
-mod effect;
+mod effects;
 
-mod time_fx;
+mod time;
 
 mod input;
 
@@ -45,6 +48,8 @@ mod logs;
 mod level;
 
 mod lighting;
+
+mod scene;
 
 pub const SCALE: f32 = 2.2;
 
