@@ -1,9 +1,10 @@
 use crate::assets::Assets;
 use crate::audio::AudioManager;
+use crate::display::{DESIGN_H, DESIGN_W};
 use crate::input::GameInput;
 use crate::logs::BOOT_LOGS;
-use crate::weapons::Weapon;
 use crate::player::Player;
+use crate::weapons::Weapon;
 use macroquad::prelude::*;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -57,10 +58,8 @@ pub struct UiManager {
     ammo_value: Option<u32>,
     charge_text: String,
     charge_value: Option<u32>,
-    // Терминал перерисовывается в текстуру только при изменении истории.
+    // Терминал перерисовывается каждый кадр в эталонных координатах.
     prompt_text: String,
-    terminal_texture: Option<RenderTarget>,
-    terminal_dirty: bool,
 }
 
 impl Default for UiManager {
@@ -84,8 +83,6 @@ impl Default for UiManager {
             charge_text: String::with_capacity(8),
             charge_value: None,
             prompt_text: String::with_capacity(64),
-            terminal_texture: None,
-            terminal_dirty: true,
         };
 
         ui.run_boot_sequence();
@@ -125,13 +122,6 @@ impl UiManager {
     pub fn change_state(&mut self, new_state: GameState) {
         self.previous_state = self.game_state;
         self.game_state = new_state;
-
-        if new_state == GameState::Terminal {
-            self.terminal_dirty = true;
-        } else {
-            // В игре терминал не виден — не держим полноэкранную текстуру.
-            self.terminal_texture = None;
-        }
     }
 
     pub fn log(&mut self, text: impl Into<String>, color: Color) {
@@ -139,14 +129,12 @@ impl UiManager {
             self.history.pop_front();
         }
         self.history.push_back(TuiLine::new(text, color));
-        self.terminal_dirty = true;
     }
 
     pub fn run_boot_sequence(&mut self) {
         self.history.clear();
         self.boot_logs_idx = 0;
         self.boot_timer = 0.0;
-        self.terminal_dirty = true;
     }
 
     pub fn update(&mut self, audio_manager: &mut AudioManager, input: &GameInput) {
@@ -280,7 +268,6 @@ impl UiManager {
             }
             "clear" => {
                 self.history.clear();
-                self.terminal_dirty = true;
             }
             "exit" | "quit" => miniquad::window::quit(),
             "set-volume" => {
@@ -310,23 +297,33 @@ impl UiManager {
     }
 
     fn draw_terminal(&mut self, assets: &Assets) {
-        self.ensure_terminal_target();
-        if self.terminal_dirty {
-            self.redraw_terminal_cache(assets);
-        }
+        clear_background(BLACK);
 
-        if let Some(target) = &self.terminal_texture {
-            draw_texture_ex(
-                &target.texture,
-                0.0,
-                0.0,
-                WHITE,
-                DrawTextureParams {
-                    dest_size: Some(vec2(screen_width(), screen_height())),
-                    flip_y: true,
-                    ..Default::default()
-                },
+        draw_rectangle(0.0, 0.0, DESIGN_W, 30.0, Color::new(0.1, 0.1, 0.1, 1.0));
+        draw_ui_text(
+            &assets.font,
+            "ZINUX v14.88 Rust edition",
+            20.0,
+            21.0,
+            18,
+            YELLOW,
+        );
+        draw_line(0.0, 30.0, DESIGN_W, 30.0, 1.0, GREEN);
+
+        let max_lines = ((DESIGN_H - 85.0) / TERMINAL_LINE_HEIGHT).max(1.0) as usize;
+        let visible_lines = self.history.iter().rev().take(max_lines).rev();
+
+        let mut cur_y = 50.0;
+        for line in visible_lines {
+            draw_ui_text(
+                &assets.font,
+                &line.text,
+                20.0,
+                cur_y,
+                TERMINAL_FONT_SIZE,
+                line.color,
             );
+            cur_y += TERMINAL_LINE_HEIGHT;
         }
 
         let cursor = if (self.cursor_timer * 3.0) as usize % 2 == 0 {
@@ -344,75 +341,10 @@ impl UiManager {
             &assets.font,
             &self.prompt_text,
             20.0,
-            screen_height() - 15.0,
+            DESIGN_H - 15.0,
             TERMINAL_FONT_SIZE,
             GREEN,
         );
-    }
-
-    fn ensure_terminal_target(&mut self) {
-        let width = screen_width().max(1.0) as u32;
-        let height = screen_height().max(1.0) as u32;
-
-        let needs_recreate = match &self.terminal_texture {
-            Some(target) => {
-                target.texture.width() as u32 != width || target.texture.height() as u32 != height
-            }
-            None => true,
-        };
-
-        if needs_recreate {
-            let target = render_target(width, height);
-            target.texture.set_filter(FilterMode::Nearest);
-            self.terminal_texture = Some(target);
-            self.terminal_dirty = true;
-        }
-    }
-
-    // Заголовок и история статичны между сообщениями, поэтому рисуются
-    // в текстуру только при изменении истории или размера окна.
-    fn redraw_terminal_cache(&mut self, assets: &Assets) {
-        let Some(target) = &self.terminal_texture else {
-            return;
-        };
-
-        let width = screen_width();
-        let height = screen_height();
-
-        let mut camera = Camera2D::from_display_rect(Rect::new(0.0, 0.0, width, height));
-        camera.render_target = Some(target.clone());
-        set_camera(&camera);
-        clear_background(BLACK);
-
-        draw_rectangle(0.0, 0.0, width, 30.0, Color::new(0.1, 0.1, 0.1, 1.0));
-        draw_ui_text(
-            &assets.font,
-            "ZINUX v14.88 Rust edition",
-            20.0,
-            21.0,
-            18,
-            YELLOW,
-        );
-        draw_line(0.0, 30.0, width, 30.0, 1.0, GREEN);
-
-        let max_lines = ((height - 85.0) / TERMINAL_LINE_HEIGHT).max(1.0) as usize;
-        let visible_lines = self.history.iter().rev().take(max_lines).rev();
-
-        let mut cur_y = 50.0;
-        for line in visible_lines {
-            draw_ui_text(
-                &assets.font,
-                &line.text,
-                20.0,
-                cur_y,
-                TERMINAL_FONT_SIZE,
-                line.color,
-            );
-            cur_y += TERMINAL_LINE_HEIGHT;
-        }
-
-        set_default_camera();
-        self.terminal_dirty = false;
     }
 }
 
@@ -438,8 +370,8 @@ pub fn draw_ui(assets: &Assets, player: &Player, ammo_text: &str) {
         draw_ui_text(
             &assets.font,
             ammo_text,
-            screen_width() - 200.0,
-            screen_height() - 50.0,
+            DESIGN_W - 200.0,
+            DESIGN_H - 50.0,
             32,
             YELLOW,
         );
@@ -451,25 +383,19 @@ pub fn draw_time_slow_hud(assets: &Assets, charge_text: &str) {
         &assets.font,
         charge_text,
         40.0,
-        screen_height() - 50.0,
+        DESIGN_H - 50.0,
         28,
         Color::new(0.6, 0.85, 1.0, 1.0),
     );
 }
 
 pub fn draw_pause_menu(assets: &Assets, selected_idx: usize) {
-    draw_rectangle(
-        0.0,
-        0.0,
-        screen_width(),
-        screen_height(),
-        Color::new(0.0, 0.0, 0.0, 0.6),
-    );
+    draw_rectangle(0.0, 0.0, DESIGN_W, DESIGN_H, Color::new(0.0, 0.0, 0.0, 0.6));
     draw_ui_text(
         &assets.font,
         "PAUSE",
-        screen_width() / 2.0 - 65.0,
-        screen_height() / 2.0 - 120.0,
+        DESIGN_W / 2.0 - 65.0,
+        DESIGN_H / 2.0 - 120.0,
         45,
         YELLOW,
     );
@@ -486,8 +412,8 @@ pub fn draw_pause_menu(assets: &Assets, selected_idx: usize) {
         draw_ui_text(
             &assets.font,
             text,
-            screen_width() / 2.0 - 130.0,
-            screen_height() / 2.0 + (i as f32 * 45.0),
+            DESIGN_W / 2.0 - 130.0,
+            DESIGN_H / 2.0 + (i as f32 * 45.0),
             24,
             color,
         );
@@ -496,8 +422,8 @@ pub fn draw_pause_menu(assets: &Assets, selected_idx: usize) {
 
 pub fn draw_dead_menu(assets: &Assets) {
     draw_rectangle(
-        screen_width() / 2.0 - 200.0,
-        screen_height() / 2.0 - 50.0,
+        DESIGN_W / 2.0 - 200.0,
+        DESIGN_H / 2.0 - 50.0,
         400.0,
         80.0,
         Color::new(0.0, 0.0, 0.0, 0.9),
@@ -506,8 +432,8 @@ pub fn draw_dead_menu(assets: &Assets) {
     draw_ui_text(
         &assets.font,
         "YOU DIED PRESS R TO RESTART",
-        screen_width() / 2.0 - 180.0,
-        screen_height() / 2.0,
+        DESIGN_W / 2.0 - 180.0,
+        DESIGN_H / 2.0,
         24,
         RED,
     );

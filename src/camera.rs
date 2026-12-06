@@ -1,4 +1,6 @@
-use crate::{effects::TimeSlowEffect, time::TimeManager};
+use crate::display::{Display, WORLD_VIEW};
+use crate::effects::TimeSlowEffect;
+use crate::time::TimeManager;
 use macroquad::prelude::*;
 
 pub const MAX_LOOK_OFFSET: f32 = 300.0;
@@ -20,13 +22,13 @@ pub struct CameraManager {
 }
 
 impl CameraManager {
-    pub fn new() -> Self {
+    pub fn new(display: &Display) -> Self {
         let camera = Camera2D::default();
 
         let scene_target = render_target(screen_width() as u32, screen_height() as u32);
         scene_target.texture.set_filter(FilterMode::Nearest);
 
-        Self {
+        let mut manager = Self {
             camera,
             target_pos: Vec2::ZERO,
             bounds: None,
@@ -35,7 +37,9 @@ impl CameraManager {
             shake_intensity: 0.0,
             time_slow: TimeSlowEffect::new(),
             scene_target,
-        }
+        };
+        manager.sync_display(display);
+        manager
     }
 
     /// Задаёт прямоугольник локации, за границы которого камера не должна выходить.
@@ -44,14 +48,19 @@ impl CameraManager {
     }
 
     /// Мгновенно ставит камеру в точку (используется при смене локации).
-    pub fn snap_to(&mut self, pos: Vec2) {
-        self.update_zoom();
+    pub fn snap_to(&mut self, pos: Vec2, display: &Display) {
+        self.sync_display(display);
         self.target_pos = self.clamp_to_bounds(pos);
         self.camera.target = self.target_pos;
     }
 
-    fn update_zoom(&mut self) {
-        self.camera.zoom = vec2(2.4 / screen_width(), 2.4 / screen_height());
+    /// Пересчитывает зум под текущее соотношение сторон: кадр всегда
+    /// занимает центральный прямоугольник 16:9, а не весь экран.
+    pub fn sync_display(&mut self, display: &Display) {
+        self.camera.zoom = vec2(
+            2.0 * display.ax / WORLD_VIEW.x,
+            2.0 * display.ay / WORLD_VIEW.y,
+        );
     }
 
     /// Не даёт камере показать пространство за пределами локации.
@@ -60,8 +69,9 @@ impl CameraManager {
             return pos;
         };
 
-        // Половина видимой области в мировых координатах при текущем зуме.
-        let half_view = vec2(1.0 / self.camera.zoom.x, 1.0 / self.camera.zoom.y);
+        // Половина видимой области в мировых координатах фиксирована:
+        // зум масштабирует кадр внутри экрана, но не меняет охват мира.
+        let half_view = WORLD_VIEW * 0.5;
 
         // Если локация меньше экрана, центрируем её.
         let x = if bounds.w <= half_view.x * 2.0 {
@@ -94,8 +104,9 @@ impl CameraManager {
         aim_world_pos: Vec2,
         look_around: bool,
         time_manager: &TimeManager,
+        display: &Display,
     ) {
-        self.update_zoom();
+        self.sync_display(display);
 
         let desired_target = if look_around {
             let offset = aim_world_pos - player_pos;

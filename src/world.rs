@@ -1,6 +1,7 @@
 use crate::assets::Assets;
 use crate::audio::AudioManager;
 use crate::camera::CameraManager;
+use crate::display::Display;
 use crate::input::{GameInput, VirtualCursor, collect_input};
 use crate::lighting::LightingManager;
 use crate::scene::Scene;
@@ -16,6 +17,7 @@ pub struct Game {
     pub lighting_manager: LightingManager,
     pub ui_manager: UiManager,
     pub camera_manager: CameraManager,
+    pub display: Display,
     pub virtual_cursor: VirtualCursor,
     pub input: GameInput,
 }
@@ -23,6 +25,7 @@ pub struct Game {
 impl Game {
     pub async fn new() -> Self {
         let scene = Scene::new();
+        let display = Display::default();
 
         let mut lighting_manager = LightingManager::new();
         lighting_manager.bake_static_lights(
@@ -37,7 +40,8 @@ impl Game {
             audio_manager: AudioManager::load().await,
             lighting_manager,
             ui_manager: UiManager::new(),
-            camera_manager: CameraManager::new(),
+            camera_manager: CameraManager::new(&display),
+            display,
             virtual_cursor: VirtualCursor::new(),
             input: GameInput::default(),
         }
@@ -50,7 +54,11 @@ impl Game {
     }
 
     pub fn update(&mut self) {
-        self.input = collect_input(&self.camera_manager.camera);
+        self.display.refresh();
+        self.camera_manager.sync_display(&self.display);
+
+        let cursor_half = self.assets.cursor.width() * 0.5;
+        self.input = collect_input(&self.camera_manager.camera, &self.display, cursor_half);
         self.time_manager.update();
         self.resolve_aim();
         self.handle_restart_requests();
@@ -115,6 +123,7 @@ impl Game {
             self.input.aim_world_pos,
             camera_focus,
             &self.time_manager,
+            &self.display,
         );
 
         self.time_manager.update_effects(
@@ -143,7 +152,8 @@ impl Game {
     fn apply_map_changed(&mut self) {
         let bounds = self.scene.world_manager.get_active().bounds();
         self.camera_manager.set_bounds(bounds);
-        self.camera_manager.snap_to(self.scene.player.char.pos);
+        self.camera_manager
+            .snap_to(self.scene.player.char.pos, &self.display);
 
         let static_lights = &self.scene.world_manager.get_active().static_lights;
         self.lighting_manager
@@ -191,8 +201,9 @@ impl Game {
 
     pub fn draw(&mut self) {
         if self.ui_manager.game_state == GameState::Terminal {
-            set_default_camera();
+            set_camera(&self.display.ui_camera());
             self.ui_manager.draw(&self.assets);
+            set_default_camera();
         } else {
             self.camera_manager.begin_render();
 
@@ -213,6 +224,8 @@ impl Game {
                 self.scene.player.ability_charge,
             );
 
+            set_camera(&self.display.ui_camera());
+
             draw_ui(
                 &self.assets,
                 &self.scene.player,
@@ -222,20 +235,27 @@ impl Game {
             draw_time_slow_hud(&self.assets, self.ui_manager.charge_text());
 
             self.ui_manager.draw(&self.assets);
+
+            set_default_camera();
         }
 
         if self.scene.player.char.is_dead {
+            set_camera(&self.display.ui_camera());
             draw_dead_menu(&self.assets);
+            set_default_camera();
         }
 
-        if self.virtual_cursor.is_locked() {
-            let cursor_screen_pos = self
-                .camera_manager
+        self.display.draw_bars();
+
+        let cursor_pos = if self.virtual_cursor.is_locked() {
+            self.camera_manager
                 .camera
-                .world_to_screen(self.virtual_cursor.world_pos);
-            draw_cursor(&self.assets, cursor_screen_pos);
+                .world_to_screen(self.virtual_cursor.world_pos)
         } else {
-            draw_cursor(&self.assets, mouse_position().into());
-        }
+            mouse_position().into()
+        };
+        let cursor_half = self.assets.cursor.width() * 0.5;
+        let cursor_pos = self.display.clamp_screen(cursor_pos, cursor_half);
+        draw_cursor(&self.assets, cursor_pos);
     }
 }

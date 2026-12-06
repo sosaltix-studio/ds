@@ -43,6 +43,8 @@ mod input;
 
 mod camera;
 
+mod display;
+
 mod logs;
 
 mod level;
