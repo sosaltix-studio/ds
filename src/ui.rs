@@ -274,9 +274,18 @@ impl UiManager {
                 if let Some(Ok(val)) = args.first().map(|s| s.parse::<f32>()) {
                     let clamped = val.clamp(0.0, 100.0);
                     audio_manager.set_volume(clamped / 100.0);
-                    self.log(format!("Volume: {}%", clamped as u32), GREEN);
+                    self.log(format!("SFX volume: {}%", clamped as u32), GREEN);
                 } else {
                     self.log("Usage: set-volume <0-100>", RED);
+                }
+            }
+            "set-music-volume" => {
+                if let Some(Ok(val)) = args.first().map(|s| s.parse::<f32>()) {
+                    let clamped = val.clamp(0.0, 100.0);
+                    audio_manager.set_music_volume(clamped / 100.0);
+                    self.log(format!("Music volume: {}%", clamped as u32), GREEN);
+                } else {
+                    self.log("Usage: set-music-volume <0-100>", RED);
                 }
             }
             "set-fullscreen" => {
@@ -286,7 +295,7 @@ impl UiManager {
             }
             "help" => {
                 self.log(
-                    "Commands: start, set-volume <0-100>, set-fullscreen, clear, exit",
+                    "Commands: start, set-volume <0-100> (SFX), set-music-volume <0-100>, set-fullscreen, clear, exit",
                     LIGHTGRAY,
                 );
             }

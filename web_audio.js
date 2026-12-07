@@ -2,7 +2,8 @@
 //
 // Kira в wasm только декодирует OGG и один раз отдаёт PCM в этот скрипт.
 // Дальше играет штатный WebAudio-граф браузера: AudioBufferSourceNode для
-// one-shot звуков, GainNode для громкости, playbackRate для замедления.
+// one-shot звуков и музыки, GainNode для громкости, playbackRate для замедления.
+// Музыка идёт через отдельный GainNode-канал и не глохнет вместе с эффектами.
 //
 // Скрипт должен подключаться после mq_js_bundle.js: он использует глобальные
 // wasm_memory и miniquad_add_plugin.
@@ -10,11 +11,13 @@
     "use strict";
 
     var context = null;
-    var master = null;
+    var sfxBus = null;
     var buffers = [];
     var activeSources = [];
     var loopSource = null;
     var loopGain = null;
+    var musicSource = null;
+    var musicBus = null;
     var ready = false;
 
     function ensureContext() {
@@ -41,18 +44,18 @@
         }
 
         try {
-            master = context.createGain();
-            master.gain.value = 0.5;
-            master.connect(context.destination);
+            sfxBus = context.createGain();
+            sfxBus.gain.value = 0.5;
+            sfxBus.connect(context.destination);
         } catch (error) {
-            console.error("DS audio: не удалось создать master-узел", error);
+            console.error("DS audio: не удалось создать SFX-узел", error);
             try {
                 context.close();
             } catch (closeError) {
                 console.warn("DS audio: не удалось закрыть AudioContext", closeError);
             }
             context = null;
-            master = null;
+            sfxBus = null;
             return null;
         }
 
@@ -108,7 +111,7 @@
             volume.gain.value = gain;
 
             source.connect(volume);
-            volume.connect(master);
+            volume.connect(sfxBus);
 
             var entry = { source: source, volume: volume };
             activeSources.push(entry);
@@ -148,7 +151,7 @@
             loopGain.gain.value = gain;
 
             loopSource.connect(loopGain);
-            loopGain.connect(master);
+            loopGain.connect(sfxBus);
             loopSource.start();
         } catch (error) {
             console.error("DS audio: не удалось запустить луп", error);
@@ -193,20 +196,97 @@
         }
     }
 
-    function audioSetMaster(gain) {
-        if (master === null || context === null) {
+    function audioMusicStart(id, rate, gain) {
+        audioMusicStop();
+
+        if (!ready || context === null || buffers[id] === undefined) {
             return;
         }
 
         try {
-            master.gain.setTargetAtTime(gain, context.currentTime, 0.02);
+            musicSource = context.createBufferSource();
+            musicSource.buffer = buffers[id];
+            musicSource.loop = true;
+            musicSource.playbackRate.value = rate;
+
+            // Отдельный канал музыки: своя громкость, не зависит от ducking эффектов.
+            musicBus = context.createGain();
+            musicBus.gain.value = gain;
+
+            // Музыка идёт мимо SFX-шины: общая громкость на неё не влияет.
+            musicSource.connect(musicBus);
+            musicBus.connect(context.destination);
+            musicSource.start();
         } catch (error) {
-            master.gain.value = gain;
+            console.error("DS audio: не удалось запустить музыку", error);
+            audioMusicStop();
+        }
+    }
+
+    function audioMusicRate(rate) {
+        if (musicSource === null || context === null) {
+            return;
+        }
+
+        try {
+            musicSource.playbackRate.setTargetAtTime(rate, context.currentTime, 0.08);
+        } catch (error) {
+            musicSource.playbackRate.value = rate;
+        }
+    }
+
+    function audioMusicVolume(gain) {
+        if (musicBus === null || context === null) {
+            return;
+        }
+
+        try {
+            musicBus.gain.setTargetAtTime(gain, context.currentTime, 0.02);
+        } catch (error) {
+            musicBus.gain.value = gain;
+        }
+    }
+
+    function audioMusicStop() {
+        if (musicSource !== null) {
+            try {
+                musicSource.stop();
+            } catch (error) {
+                // Источник мог ещё не успеть стартовать.
+            }
+            try {
+                musicSource.disconnect();
+            } catch (error) {
+                // Узел уже отключён.
+            }
+            musicSource = null;
+        }
+
+        if (musicBus !== null) {
+            try {
+                musicBus.disconnect();
+            } catch (error) {
+                // Узел уже отключён.
+            }
+            musicBus = null;
+        }
+    }
+
+    function audioSetSfx(gain) {
+        if (sfxBus === null || context === null) {
+            return;
+        }
+
+        try {
+            sfxBus.gain.setTargetAtTime(gain, context.currentTime, 0.02);
+        } catch (error) {
+            sfxBus.gain.value = gain;
         }
     }
 
     function audioShutdown() {
         audioLoopStop();
+        audioMusicStop();
 
         for (var i = 0; i < activeSources.length; i++) {
             var entry = activeSources[i];
@@ -224,13 +304,13 @@
         }
         activeSources = [];
 
-        if (master !== null) {
+        if (sfxBus !== null) {
             try {
-                master.disconnect();
+                sfxBus.disconnect();
             } catch (error) {
                 // Узел уже отключён.
             }
-            master = null;
+            sfxBus = null;
         }
 
         if (context !== null) {
@@ -272,7 +352,11 @@
         imports.env.ds_audio_loop_start = audioLoopStart;
         imports.env.ds_audio_loop_gain = audioLoopGain;
         imports.env.ds_audio_loop_stop = audioLoopStop;
-        imports.env.ds_audio_set_master = audioSetMaster;
+        imports.env.ds_audio_set_sfx = audioSetSfx;
+        imports.env.ds_audio_music_start = audioMusicStart;
+        imports.env.ds_audio_music_rate = audioMusicRate;
+        imports.env.ds_audio_music_volume = audioMusicVolume;
+        imports.env.ds_audio_music_stop = audioMusicStop;
         imports.env.ds_audio_shutdown = audioShutdown;
     }
 

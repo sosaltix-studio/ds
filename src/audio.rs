@@ -3,9 +3,14 @@ use std::io::Cursor;
 
 #[cfg(not(target_arch = "wasm32"))]
 use kira::{
-    AudioManager as KiraAudioManager, AudioManagerSettings, Decibels,
+    AudioManager as KiraAudioManager, AudioManagerSettings, Decibels, Tween,
     sound::static_sound::StaticSoundHandle,
+    track::{TrackBuilder, TrackHandle},
 };
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Duration;
 
 use crate::time::TimeManager;
 
@@ -48,6 +53,39 @@ const TIME_EXIT_VOLUME: f32 = 0.5;
 
 const DUCK_VOLUME: f32 = 0.45;
 const DUCK_SPEED: f32 = 6.0;
+
+// Музыка идёт отдельным каналом: своя громкость, не глохнет вместе с эффектами
+// и не зависит от общей громкости игры.
+const DEFAULT_MUSIC_VOLUME: f32 = 0.6;
+
+#[cfg(not(target_arch = "wasm32"))]
+const MUSIC_RATE_TWEEN: f32 = 0.12;
+
+// Трек задаётся только именем: файл всегда лежит в assets/music/<name>.ogg.
+// Музыка пока не добавлена в билд, поэтому таблица пустая.
+pub(crate) struct MusicTrack {
+    pub(crate) name: &'static str,
+    pub(crate) bytes: &'static [u8],
+}
+
+#[allow(unused_macros)]
+macro_rules! music_track {
+    ($name:literal) => {
+        MusicTrack {
+            name: $name,
+            bytes: include_bytes!(concat!("../assets/music/", $name, ".ogg")),
+        }
+    };
+}
+
+const MUSIC_TRACKS: &[MusicTrack] = &[
+    // Когда появятся файлы, достаточно добавить строку с именем:
+    // music_track!("terminal"),
+    // music_track!("house"),
+    // music_track!("level1"),
+    // Для локальной проверки в assets/music уже лежит test.ogg:
+    // music_track!("test"),
+];
 
 #[derive(Clone, Copy)]
 enum SoundId {
@@ -109,6 +147,10 @@ fn load_sounds() -> Result<[StaticSoundData; SOUND_COUNT], String> {
         .map_err(|_| "не удалось загрузить все звуки".to_string())
 }
 
+fn find_music_track(name: &str) -> Option<&'static MusicTrack> {
+    MUSIC_TRACKS.iter().find(|track| track.name == name)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn gain_to_db(gain: f32) -> Decibels {
     if gain <= 0.0 {
@@ -119,10 +161,78 @@ fn gain_to_db(gain: f32) -> Decibels {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn music_tween() -> Tween {
+    Tween {
+        duration: Duration::from_secs_f32(MUSIC_RATE_TWEEN),
+        ..Default::default()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct KiraMusic {
+    // Хэндлы должны умереть раньше менеджера и своего трека.
+    handle: Option<StaticSoundHandle>,
+    track: TrackHandle,
+    // Декодированные треки кэшируются: переключение между уровнями не должно
+    // каждый раз заново разбирать ogg.
+    cache: HashMap<&'static str, StaticSoundData>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl KiraMusic {
+    fn play(&mut self, track: &'static MusicTrack, rate: f64, gain: f32) {
+        self.stop();
+
+        if !self.cache.contains_key(track.name) {
+            match decode(track.bytes) {
+                Ok(data) => {
+                    self.cache.insert(track.name, data);
+                }
+                Err(error) => {
+                    eprintln!("не удалось загрузить трек '{}': {error}", track.name);
+                    return;
+                }
+            }
+        }
+
+        let data = self.cache[track.name]
+            .clone()
+            .loop_region(0.0..)
+            .playback_rate(rate);
+
+        self.set_volume(gain);
+
+        match self.track.play(data) {
+            Ok(handle) => self.handle = Some(handle),
+            Err(error) => eprintln!("не удалось запустить трек '{}': {error}", track.name),
+        }
+    }
+
+    fn set_rate(&mut self, rate: f64) {
+        if let Some(handle) = &mut self.handle {
+            handle.set_playback_rate(rate, music_tween());
+        }
+    }
+
+    fn set_volume(&mut self, gain: f32) {
+        self.track.set_volume(gain_to_db(gain), music_tween());
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut handle) = self.handle.take() {
+            handle.stop(music_tween());
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 struct KiraBackend {
-    // Сначала останавливаем луп, потом менеджер: handle не должен пережить канал команд.
+    // Сначала звуковые хэндлы и треки, потом менеджер: они не должны пережить канал команд.
     loop_handle: Option<StaticSoundHandle>,
-    manager: KiraAudioManager<kira::DefaultBackend>,
+    music: Option<KiraMusic>,
+    sfx_track: TrackHandle,
+    // Менеджер держим живым: треки и хэндлы шлют команды в его рендерер.
+    _manager: KiraAudioManager<kira::DefaultBackend>,
     sounds: [StaticSoundData; SOUND_COUNT],
 }
 
@@ -134,14 +244,14 @@ impl KiraBackend {
             .playback_rate(rate)
             .volume(gain_to_db(gain));
 
-        if let Err(error) = self.manager.play(data) {
+        if let Err(error) = self.sfx_track.play(data) {
             eprintln!("не удалось проиграть звук: {error}");
         }
     }
 
-    fn set_master_volume(&mut self, volume: f32) {
-        self.manager
-            .main_track()
+    // Общая громкость управляет только SFX: музыка живёт на своём канале.
+    fn set_sfx_volume(&mut self, volume: f32) {
+        self.sfx_track
             .set_volume(gain_to_db(volume), kira::Tween::default());
     }
 
@@ -153,7 +263,7 @@ impl KiraBackend {
             .loop_region(0.0..)
             .volume(gain_to_db(gain));
 
-        match self.manager.play(data) {
+        match self.sfx_track.play(data) {
             Ok(handle) => self.loop_handle = Some(handle),
             Err(error) => eprintln!("не удалось запустить луп замедления: {error}"),
         }
@@ -170,11 +280,35 @@ impl KiraBackend {
             handle.stop(kira::Tween::default());
         }
     }
+
+    fn play_music(&mut self, track: &'static MusicTrack, rate: f64, gain: f32) {
+        if let Some(music) = &mut self.music {
+            music.play(track, rate, gain);
+        }
+    }
+
+    fn stop_music(&mut self) {
+        if let Some(music) = &mut self.music {
+            music.stop();
+        }
+    }
+
+    fn set_music_rate(&mut self, rate: f64) {
+        if let Some(music) = &mut self.music {
+            music.set_rate(rate);
+        }
+    }
+
+    fn set_music_volume(&mut self, gain: f32) {
+        if let Some(music) = &mut self.music {
+            music.set_volume(gain);
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn load_kira_backend() -> Option<KiraBackend> {
-    let manager =
+    let mut manager =
         match KiraAudioManager::<kira::DefaultBackend>::new(AudioManagerSettings::default()) {
             Ok(manager) => manager,
             Err(error) => {
@@ -191,9 +325,31 @@ fn load_kira_backend() -> Option<KiraBackend> {
         }
     };
 
+    let sfx_track = match manager.add_sub_track(TrackBuilder::new()) {
+        Ok(track) => track,
+        Err(error) => {
+            eprintln!("звук отключён: не удалось создать SFX-канал: {error}");
+            return None;
+        }
+    };
+
+    let music = match manager.add_sub_track(TrackBuilder::new()) {
+        Ok(track) => Some(KiraMusic {
+            handle: None,
+            track,
+            cache: HashMap::new(),
+        }),
+        Err(error) => {
+            eprintln!("музыка отключена: не удалось создать канал: {error}");
+            None
+        }
+    };
+
     Some(KiraBackend {
         loop_handle: None,
-        manager,
+        music,
+        sfx_track,
+        _manager: manager,
         sounds,
     })
 }
@@ -234,12 +390,12 @@ impl AudioBackend {
         }
     }
 
-    fn set_master_volume(&mut self, volume: f32) {
+    fn set_sfx_volume(&mut self, volume: f32) {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
-            AudioBackend::Kira(backend) => backend.set_master_volume(volume),
+            AudioBackend::Kira(backend) => backend.set_sfx_volume(volume),
             #[cfg(target_arch = "wasm32")]
-            AudioBackend::Web(backend) => backend.set_master_volume(volume),
+            AudioBackend::Web(backend) => backend.set_sfx_volume(volume),
         }
     }
 
@@ -269,6 +425,42 @@ impl AudioBackend {
             AudioBackend::Web(backend) => backend.stop_loop(),
         }
     }
+
+    fn play_music(&mut self, track: &'static MusicTrack, rate: f64, gain: f32) {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            AudioBackend::Kira(backend) => backend.play_music(track, rate, gain),
+            #[cfg(target_arch = "wasm32")]
+            AudioBackend::Web(backend) => backend.play_music(track, rate, gain),
+        }
+    }
+
+    fn stop_music(&mut self) {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            AudioBackend::Kira(backend) => backend.stop_music(),
+            #[cfg(target_arch = "wasm32")]
+            AudioBackend::Web(backend) => backend.stop_music(),
+        }
+    }
+
+    fn set_music_rate(&mut self, rate: f64) {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            AudioBackend::Kira(backend) => backend.set_music_rate(rate),
+            #[cfg(target_arch = "wasm32")]
+            AudioBackend::Web(backend) => backend.set_music_rate(rate),
+        }
+    }
+
+    fn set_music_volume(&mut self, gain: f32) {
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            AudioBackend::Kira(backend) => backend.set_music_volume(gain),
+            #[cfg(target_arch = "wasm32")]
+            AudioBackend::Web(backend) => backend.set_music_volume(gain),
+        }
+    }
 }
 
 fn load_backend() -> Option<AudioBackend> {
@@ -285,6 +477,8 @@ fn load_backend() -> Option<AudioBackend> {
 
 pub struct AudioManager {
     volume: f32,
+    music_volume: f32,
+    current_music: Option<&'static str>,
     duck: f32,
     time_loop_playing: bool,
     time_loop_fade: f32,
@@ -298,6 +492,8 @@ impl AudioManager {
 
         let mut manager = Self {
             volume: DEFAULT_VOLUME,
+            music_volume: DEFAULT_MUSIC_VOLUME,
+            current_music: None,
             duck: 1.0,
             time_loop_playing: false,
             time_loop_fade: 0.0,
@@ -306,7 +502,50 @@ impl AudioManager {
         };
 
         manager.apply_volume();
+        manager.set_music(None);
         manager
+    }
+
+    // Включает трек по имени. None останавливает музыку.
+    pub fn set_music(&mut self, track: Option<&'static str>) {
+        if self.current_music == track {
+            return;
+        }
+        self.current_music = track;
+
+        let Some(name) = track else {
+            if let Some(backend) = &mut self.backend {
+                backend.stop_music();
+            }
+            return;
+        };
+
+        let Some(track) = find_music_track(name) else {
+            eprintln!("музыкальный трек '{name}' не найден в assets/music");
+            if let Some(backend) = &mut self.backend {
+                backend.stop_music();
+            }
+            return;
+        };
+
+        let rate = if self.slow_playback {
+            SLOW_PLAYBACK_RATE
+        } else {
+            1.0
+        };
+
+        if let Some(backend) = &mut self.backend {
+            backend.play_music(track, rate, self.music_volume);
+        }
+    }
+
+    // Отдельная громкость музыки: не зависит от set_volume.
+    pub fn set_music_volume(&mut self, volume: f32) {
+        self.music_volume = volume.clamp(0.0, 1.0);
+
+        if let Some(backend) = &mut self.backend {
+            backend.set_music_volume(self.music_volume);
+        }
     }
 
     pub fn play(&mut self, sound: GameSound) {
@@ -332,6 +571,7 @@ impl AudioManager {
         backend.play(sound.slot(), playback_rate, gain);
     }
 
+    // Общая громкость SFX: музыка живёт на отдельном канале.
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 1.0);
         self.apply_volume();
@@ -339,13 +579,27 @@ impl AudioManager {
 
     fn apply_volume(&mut self) {
         if let Some(backend) = &mut self.backend {
-            backend.set_master_volume(self.volume);
+            backend.set_sfx_volume(self.volume);
         }
     }
 
     pub fn update(&mut self, time_manager: &TimeManager) {
         let real_dt = time_manager.real_dt;
+
+        let was_slowed = self.slow_playback;
         self.slow_playback = time_manager.time_slowed;
+
+        if self.slow_playback != was_slowed {
+            let rate = if self.slow_playback {
+                SLOW_PLAYBACK_RATE
+            } else {
+                1.0
+            };
+
+            if let Some(backend) = &mut self.backend {
+                backend.set_music_rate(rate);
+            }
+        }
 
         let duck_target = if time_manager.time_slowed {
             DUCK_VOLUME
