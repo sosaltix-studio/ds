@@ -7,6 +7,8 @@ use macroquad::prelude::*;
 #[derive(Clone)]
 pub struct Level {
     pub map_id: MapId,
+    // Имя трека из assets/music/<name>.ogg. None — музыка для локации не задана.
+    pub music: Option<&'static str>,
     pub player_start: Vec2,
     pub enemies: Vec<Enemy>,
     pub dropped_weapons: Vec<DroppedWeapon>,
@@ -20,6 +22,7 @@ impl Level {
         match map_id {
             MapId::House => Level {
                 map_id: MapId::House,
+                music: None, // TODO: Some("house")
                 player_start: vec2(600.0, 600.0),
                 enemies: vec![],
                 dropped_weapons: vec![],
@@ -29,6 +32,7 @@ impl Level {
             },
             MapId::Level1_1 => Level {
                 map_id: MapId::Level1_1,
+                music: None, // TODO: Some("level1")
                 player_start: vec2(88.0, 528.0),
                 enemies: vec![
                     Enemy::new(vec2(342.0, 900.0), Weapon::Fists, vec2(1.0, 0.0)),

@@ -6,7 +6,9 @@ use crate::input::{GameInput, VirtualCursor, collect_input};
 use crate::lighting::LightingManager;
 use crate::scene::Scene;
 use crate::time::TimeManager;
-use crate::ui::{GameState, UiManager, draw_cursor, draw_dead_menu, draw_time_slow_hud, draw_ui};
+use crate::ui::{
+    GameState, TERMINAL_MUSIC, UiManager, draw_cursor, draw_dead_menu, draw_time_slow_hud, draw_ui,
+};
 use macroquad::prelude::*;
 
 pub struct Game {
@@ -73,6 +75,16 @@ impl Game {
                 self.update_paused();
                 self.ui_manager.update(&mut self.audio_manager, &self.input);
             }
+        }
+
+        let music = self.desired_music();
+        self.audio_manager.set_music(music);
+    }
+
+    fn desired_music(&self) -> Option<&'static str> {
+        match self.ui_manager.game_state {
+            GameState::Terminal => TERMINAL_MUSIC,
+            GameState::Playing | GameState::Pause => self.scene.current_level.music,
         }
     }
 

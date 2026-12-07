@@ -15,6 +15,10 @@ const PAUSE_MENU_SELECTED: [&str; 3] = ["> RESUME", "> RESTART", "> TO TERMINAL"
 const TERMINAL_FONT_SIZE: u16 = 24;
 const TERMINAL_LINE_HEIGHT: f32 = 24.0;
 
+// Отдельный трек терминала. Пока заглушка: имя появится вместе с файлом
+// assets/music/terminal.ogg.
+pub const TERMINAL_MUSIC: Option<&'static str> = None;
+
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub enum GameState {
     Terminal,
