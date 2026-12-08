@@ -8,7 +8,7 @@ use crate::weapons::*;
 use macroquad::prelude::*;
 
 const BACK_VISION_RADIUS: f32 = 300.0;
-const RETREAT_DISTANCE: f32 = 180.0;
+const RANGED_RETREAT_DISTANCE: f32 = 180.0;
 const RETREAT_HYSTERESIS: f32 = 60.0;
 const REACTION_TIME: f32 = 0.2;
 const ROTATION_SPEED: f32 = 30.0;
@@ -498,7 +498,12 @@ impl Enemy {
                     self.last_known_pos.unwrap_or(player.char.pos)
                 };
 
-                self.chase_move(target, active_map, game_dt, true);
+                if sees_player && dist_to_player < MELEE_CLOSE_ATTACK_RADIUS {
+                    self.char.is_moving = false;
+                    self.clear_path();
+                } else {
+                    self.chase_move(target, active_map, game_dt, true);
+                }
 
                 let fists_ready =
                     self.char.weapon != Weapon::Fists || !player.char.knock.is_active();
@@ -571,7 +576,7 @@ impl Enemy {
                         }
                     }
 
-                    if dist_to_player < RETREAT_DISTANCE {
+                    if dist_to_player < RANGED_RETREAT_DISTANCE {
                         let away_dir = if dir_to_player == Vec2::ZERO {
                             -vec2(self.char.rotation.cos(), self.char.rotation.sin())
                         } else {
@@ -585,7 +590,7 @@ impl Enemy {
                             retreat_goal,
                             active_map,
                         );
-                    } else if dist_to_player > RETREAT_DISTANCE + RETREAT_HYSTERESIS {
+                    } else if dist_to_player > RANGED_RETREAT_DISTANCE + RETREAT_HYSTERESIS {
                         self.chase_move(player.char.pos, active_map, game_dt, false);
                     } else {
                         self.char.is_moving = false;
