@@ -233,6 +233,7 @@ impl Game {
 
             self.ui_manager.update_hud_text(
                 self.scene.player.char.ammo,
+                self.scene.player.char.weapon.set_default_ammo(),
                 self.scene.player.ability_charge,
             );
 

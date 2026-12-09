@@ -100,10 +100,10 @@ impl UiManager {
     }
 
     // Текст HUD обновляется, только когда меняется само значение.
-    pub fn update_hud_text(&mut self, ammo: u32, charge: f32) {
+    pub fn update_hud_text(&mut self, ammo: u32, max_ammo: u32, charge: f32) {
         if self.ammo_value != Some(ammo) {
             self.ammo_text.clear();
-            let _ = write!(self.ammo_text, "AMMO: {ammo}");
+            let _ = write!(self.ammo_text, "{ammo}/{max_ammo}");
             self.ammo_value = Some(ammo);
         }
 
@@ -383,8 +383,8 @@ pub fn draw_ui(assets: &Assets, player: &Player, ammo_text: &str) {
         draw_ui_text(
             &assets.font,
             ammo_text,
-            DESIGN_W - 200.0,
-            DESIGN_H - 50.0,
+            DESIGN_W - 126.0,
+            DESIGN_H - 670.0,
             32,
             YELLOW,
         );
@@ -395,9 +395,9 @@ pub fn draw_time_slow_hud(assets: &Assets, charge_text: &str) {
     draw_ui_text(
         &assets.font,
         charge_text,
-        40.0,
-        DESIGN_H - 50.0,
-        28,
+        DESIGN_W - 1300.0,
+        DESIGN_H - 670.0,
+        32,
         Color::new(0.6, 0.85, 1.0, 1.0),
     );
 }
