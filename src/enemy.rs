@@ -29,6 +29,7 @@ fn rotate_towards(current: f32, target: f32, max_delta: f32) -> f32 {
 // Состояния
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EnemyState {
+    Waiting,
     Patrol,
     MeleeChase,
     RangedChase,
@@ -73,6 +74,14 @@ impl Enemy {
         }
     }
 
+    // Враг для сценарной сцены: стоит, смотрит на игрока и не агрится,
+    // пока его не отпустят через release().
+    pub fn waiting(pos: Vec2, weapon: Weapon, facing: Vec2) -> Self {
+        let mut enemy = Self::new(pos, weapon, facing);
+        enemy.state = EnemyState::Waiting;
+        enemy
+    }
+
     pub fn update(
         &mut self,
         game_dt: f32,
@@ -98,6 +107,14 @@ impl Enemy {
             }
 
             if self.handle_dead(player, dropped_weapons, audio_manager, active_map) {
+                return;
+            }
+
+            if self.state == EnemyState::Waiting {
+                self.face_towards(player.char.pos);
+                self.char.is_moving = false;
+                self.char.is_attacking = false;
+                self.char.legs_anim.reset();
                 return;
             }
 
@@ -429,6 +446,8 @@ impl Enemy {
         let active_map = world_manager.get_active();
 
         match self.state {
+            EnemyState::Waiting => {}
+
             EnemyState::SeekWeapon => {
                 self.char.is_attacking = false;
 
@@ -655,6 +674,25 @@ impl Enemy {
         self.state = match self.char.weapon {
             Weapon::Rifle | Weapon::Pistol | Weapon::Shotgun => EnemyState::RangedChase,
             _ => EnemyState::MeleeChase,
+        }
+    }
+
+    fn face_towards(&mut self, target: Vec2) {
+        let to_target = target - self.char.pos;
+        if to_target.length_squared() <= 1.0 {
+            return;
+        }
+
+        let rotation = to_target.y.atan2(to_target.x);
+        self.char.rotation = rotation;
+        self.char.legs_rotation = rotation;
+    }
+
+    // Отпускает врага из сценарного ожидания в обычный бой.
+    pub fn release(&mut self, player_pos: Vec2) {
+        if self.state == EnemyState::Waiting {
+            self.last_known_pos = Some(player_pos);
+            self.chase_state();
         }
     }
 

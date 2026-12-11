@@ -1,6 +1,7 @@
 use crate::assets::Assets;
 use crate::audio::AudioManager;
 use crate::camera::CameraManager;
+use crate::dialogue::{ActiveDialogue, DialogueLine, confirm_pressed, draw as draw_dialogue};
 use crate::display::Display;
 use crate::input::{GameInput, VirtualCursor, collect_input};
 use crate::lighting::LightingManager;
@@ -22,6 +23,8 @@ pub struct Game {
     pub display: Display,
     pub virtual_cursor: VirtualCursor,
     pub input: GameInput,
+    pub dialogue: Option<ActiveDialogue>,
+    pub seen_intro: bool,
 }
 
 impl Game {
@@ -46,10 +49,13 @@ impl Game {
             display,
             virtual_cursor: VirtualCursor::new(),
             input: GameInput::default(),
+            dialogue: None,
+            seen_intro: false,
         }
     }
 
     pub fn restart(&mut self, raw_aim_world_pos: Vec2) {
+        self.dialogue = None;
         self.scene.restart();
         self.time_manager.restart();
         self.virtual_cursor.reset(raw_aim_world_pos);
@@ -75,6 +81,7 @@ impl Game {
                 self.update_paused();
                 self.ui_manager.update(&mut self.audio_manager, &self.input);
             }
+            GameState::Dialogue => self.update_dialogue(),
         }
 
         let music = self.desired_music();
@@ -84,7 +91,9 @@ impl Game {
     fn desired_music(&self) -> Option<&'static str> {
         match self.ui_manager.game_state {
             GameState::Terminal => TERMINAL_MUSIC,
-            GameState::Playing | GameState::Pause => self.scene.current_level.music,
+            GameState::Playing | GameState::Pause | GameState::Dialogue => {
+                self.scene.current_level.music
+            }
         }
     }
 
@@ -102,11 +111,12 @@ impl Game {
         let entering_playing = self.ui_manager.game_state == GameState::Playing
             && self.ui_manager.previous_state == GameState::Terminal;
         if entering_playing {
+            self.seen_intro = false;
             self.restart(self.input.raw_aim_world_pos);
             self.ui_manager.previous_state = GameState::Playing;
         }
 
-        if self.ui_manager.restart_requested {
+        if self.ui_manager.restart_requested && self.ui_manager.game_state != GameState::Dialogue {
             self.restart(self.input.raw_aim_world_pos);
             self.ui_manager.restart_requested = false;
         }
@@ -148,8 +158,53 @@ impl Game {
             self.apply_map_changed();
         }
 
-        if self.scene.player.char.is_dead && self.input.restart_pressed {
-            self.restart(self.input.raw_aim_world_pos);
+        if self.scene.player.char.is_dead {
+            if self.input.restart_pressed {
+                self.restart(self.input.raw_aim_world_pos);
+            }
+            return;
+        }
+
+        if let Some(script) = self.scene.current_level.intro_dialogue {
+            if !self.seen_intro {
+                self.start_dialogue(script);
+                return;
+            }
+
+            self.scene.release_waiting_enemies();
+        }
+    }
+
+    fn start_dialogue(&mut self, script: &'static [DialogueLine]) {
+        self.dialogue = Some(ActiveDialogue::new(script));
+        self.seen_intro = true;
+        self.time_manager.time_slowed = false;
+        self.camera_manager.set_time_slow_active(false);
+        self.camera_manager
+            .update_time_slow(self.time_manager.real_dt);
+        self.ui_manager.change_state(GameState::Dialogue);
+    }
+
+    fn update_dialogue(&mut self) {
+        self.time_manager.time_slowed = false;
+        self.camera_manager.set_time_slow_active(false);
+        self.camera_manager
+            .update_time_slow(self.time_manager.real_dt);
+        self.audio_manager.update(&self.time_manager);
+
+        if !confirm_pressed(&self.input) {
+            return;
+        }
+
+        let Some(dialogue) = &mut self.dialogue else {
+            self.ui_manager.change_state(GameState::Playing);
+            return;
+        };
+
+        if dialogue.advance() {
+            self.dialogue = None;
+            self.scene.release_waiting_enemies();
+            self.ui_manager.change_state(GameState::Playing);
         }
     }
 
@@ -211,54 +266,74 @@ impl Game {
         }
     }
 
+    fn draw_scene(&mut self) {
+        self.camera_manager.begin_render();
+
+        self.draw_world();
+        self.draw_entities();
+
+        self.camera_manager.end_render();
+
+        self.lighting_manager.draw(
+            &self.camera_manager.camera,
+            self.scene.player.char.pos,
+            &self.scene.bullets,
+            self.camera_manager.time_slow.intensity,
+        );
+    }
+
     pub fn draw(&mut self) {
-        if self.ui_manager.game_state == GameState::Terminal {
-            set_camera(&self.display.ui_camera());
-            self.ui_manager.draw(&self.assets);
-            set_default_camera();
-        } else {
-            self.camera_manager.begin_render();
+        match self.ui_manager.game_state {
+            GameState::Terminal => {
+                set_camera(&self.display.ui_camera());
+                self.ui_manager.draw(&self.assets);
+                set_default_camera();
+            }
+            GameState::Dialogue => {
+                self.draw_scene();
 
-            self.draw_world();
-            self.draw_entities();
+                set_camera(&self.display.ui_camera());
+                if let Some(dialogue) = &self.dialogue {
+                    draw_dialogue(&self.assets, dialogue);
+                }
+                set_default_camera();
+            }
+            GameState::Playing | GameState::Pause => {
+                self.draw_scene();
 
-            self.camera_manager.end_render();
+                self.ui_manager.update_hud_text(
+                    self.scene.player.char.ammo,
+                    self.scene.player.char.weapon.set_default_ammo(),
+                    self.scene.player.ability_charge,
+                );
 
-            self.lighting_manager.draw(
-                &self.camera_manager.camera,
-                self.scene.player.char.pos,
-                &self.scene.bullets,
-                self.camera_manager.time_slow.intensity,
-            );
+                set_camera(&self.display.ui_camera());
 
-            self.ui_manager.update_hud_text(
-                self.scene.player.char.ammo,
-                self.scene.player.char.weapon.set_default_ammo(),
-                self.scene.player.ability_charge,
-            );
+                draw_ui(
+                    &self.assets,
+                    &self.scene.player,
+                    self.ui_manager.ammo_text(),
+                );
 
-            set_camera(&self.display.ui_camera());
+                draw_time_slow_hud(&self.assets, self.ui_manager.charge_text());
 
-            draw_ui(
-                &self.assets,
-                &self.scene.player,
-                self.ui_manager.ammo_text(),
-            );
+                self.ui_manager.draw(&self.assets);
 
-            draw_time_slow_hud(&self.assets, self.ui_manager.charge_text());
-
-            self.ui_manager.draw(&self.assets);
-
-            set_default_camera();
+                set_default_camera();
+            }
         }
 
-        if self.scene.player.char.is_dead {
+        if self.scene.player.char.is_dead && self.ui_manager.game_state != GameState::Dialogue {
             set_camera(&self.display.ui_camera());
             draw_dead_menu(&self.assets);
             set_default_camera();
         }
 
         self.display.draw_bars();
+
+        if self.ui_manager.game_state == GameState::Dialogue {
+            return;
+        }
 
         let cursor_pos = if self.virtual_cursor.is_locked() {
             self.camera_manager

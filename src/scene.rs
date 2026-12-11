@@ -46,6 +46,13 @@ impl Scene {
         self.blood_pools.clear();
     }
 
+    pub fn release_waiting_enemies(&mut self) {
+        let player_pos = self.player.char.pos;
+        for enemy in &mut self.enemies {
+            enemy.release(player_pos);
+        }
+    }
+
     pub fn update(
         &mut self,
         time_manager: &TimeManager,

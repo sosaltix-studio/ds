@@ -53,6 +53,8 @@ mod lighting;
 
 mod scene;
 
+mod dialogue;
+
 pub const SCALE: f32 = 2.2;
 
 fn window_conf() -> Conf {

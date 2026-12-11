@@ -24,6 +24,7 @@ pub enum GameState {
     Terminal,
     Playing,
     Pause,
+    Dialogue,
 }
 
 pub struct TuiLine {
@@ -155,14 +156,14 @@ impl UiManager {
             match self.game_state {
                 GameState::Playing => self.change_state(GameState::Pause),
                 GameState::Pause => self.change_state(GameState::Playing),
-                GameState::Terminal => {}
+                GameState::Terminal | GameState::Dialogue => {}
             }
         }
 
         match self.game_state {
             GameState::Pause => self.update_pause_menu(input),
             GameState::Terminal => self.update_terminal_input(input, audio_manager),
-            GameState::Playing => {}
+            GameState::Playing | GameState::Dialogue => {}
         }
     }
 
@@ -170,7 +171,7 @@ impl UiManager {
         match self.game_state {
             GameState::Terminal => self.draw_terminal(assets),
             GameState::Pause => draw_pause_menu(assets, self.pause_selected_idx),
-            GameState::Playing => {}
+            GameState::Playing | GameState::Dialogue => {}
         }
     }
 
