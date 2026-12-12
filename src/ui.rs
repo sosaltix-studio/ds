@@ -46,24 +46,20 @@ pub struct UiManager {
     pub previous_state: GameState,
     pub fullscreen: bool,
     pub restart_requested: bool,
-
     pub input_buffer: String,
     pub history: VecDeque<TuiLine>,
     pub cmd_history: Vec<String>,
     pub cmd_history_idx: Option<usize>,
     pub cursor_timer: f32,
     pub pause_selected_idx: usize,
-
     pub boot_logs_idx: usize,
     pub boot_timer: f32,
     pub boot_delay: f32,
-
-    // Текст HUD пересобирается только при изменении значения.
     ammo_text: String,
     ammo_value: Option<u32>,
+    max_ammo: Option<u32>,
     charge_text: String,
     charge_value: Option<u32>,
-    // Терминал перерисовывается каждый кадр в эталонных координатах.
     prompt_text: String,
 }
 
@@ -83,8 +79,9 @@ impl Default for UiManager {
             boot_logs_idx: 0,
             boot_timer: 0.0,
             boot_delay: 0.07,
-            ammo_text: String::with_capacity(24),
+            ammo_text: String::with_capacity(30),
             ammo_value: None,
+            max_ammo: None,
             charge_text: String::with_capacity(8),
             charge_value: None,
             prompt_text: String::with_capacity(64),
@@ -102,10 +99,11 @@ impl UiManager {
 
     // Текст HUD обновляется, только когда меняется само значение.
     pub fn update_hud_text(&mut self, ammo: u32, max_ammo: u32, charge: f32) {
-        if self.ammo_value != Some(ammo) {
+        if self.ammo_value != Some(ammo) || self.max_ammo != Some(max_ammo) {
             self.ammo_text.clear();
             let _ = write!(self.ammo_text, "{ammo}/{max_ammo}");
             self.ammo_value = Some(ammo);
+            self.max_ammo = Some(max_ammo);
         }
 
         let charge = charge.round().max(0.0) as u32;
