@@ -1,4 +1,4 @@
-use crate::dialogue::{DialogueLine, TEST_INTRO};
+use crate::dialogue::DialogueLine;
 use crate::enemy::Enemy;
 use crate::scene::Scene;
 use crate::tilemap::MapId;
@@ -37,10 +37,10 @@ impl Level {
             MapId::Level1_1 => Level {
                 map_id: MapId::Level1_1,
                 music: None, // TODO: Some("level1")
-                intro_dialogue: Some(TEST_INTRO),
+                intro_dialogue: None,
                 player_start: vec2(88.0, 528.0),
                 enemies: vec![
-                    Enemy::waiting(vec2(260.0, 528.0), Weapon::Pipe, vec2(-1.0, 0.0)),
+                    Enemy::new(vec2(260.0, 528.0), Weapon::Pipe, vec2(-1.0, 0.0)),
                     Enemy::new(vec2(342.0, 900.0), Weapon::Fists, vec2(1.0, 0.0)),
                     Enemy::new(vec2(540.0, 360.0), Weapon::Knife, vec2(0.0, 1.0)),
                     Enemy::new(vec2(990.0, 220.0), Weapon::Shotgun, vec2(0.0, 0.0)),

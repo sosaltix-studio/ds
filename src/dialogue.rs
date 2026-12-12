@@ -64,18 +64,6 @@ pub fn confirm_pressed(input: &GameInput) -> bool {
     input.menu_ent || input.execute_pressed || input.attack_pressed
 }
 
-// Временный тестовый диалог: показывается при входе на уровень 1.
-pub const TEST_INTRO: &[DialogueLine] = &[
-    DialogueLine {
-        speaker: Speaker::Mechanic,
-        text: "пошёл нахуй",
-    },
-    DialogueLine {
-        speaker: Speaker::Player,
-        text: "ладно",
-    },
-];
-
 pub fn draw(assets: &Assets, dialogue: &ActiveDialogue) {
     let bar_y = DESIGN_H - BAR_HEIGHT;
     let line = dialogue.current();
