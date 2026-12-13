@@ -23,6 +23,7 @@ pub enum GameSound {
     Swosh,
     Shotgun,
     ShotgunReload,
+    LocationSwitch,
 }
 
 impl GameSound {
@@ -35,11 +36,12 @@ impl GameSound {
             GameSound::Swosh => SoundId::Swosh,
             GameSound::Shotgun => SoundId::Shotgun,
             GameSound::ShotgunReload => SoundId::ShotgunReload,
+            GameSound::LocationSwitch => SoundId::LocationSwitch,
         }
     }
 }
 
-const SOUND_COUNT: usize = 10;
+const SOUND_COUNT: usize = 11;
 const DEFAULT_VOLUME: f32 = 0.5;
 
 // Замедление как у магнитофона: скорость и высота тона падают вместе.
@@ -99,6 +101,7 @@ enum SoundId {
     TimeEnter,
     TimeLoop,
     TimeExit,
+    LocationSwitch,
 }
 
 impl SoundId {
@@ -113,6 +116,7 @@ impl SoundId {
         SoundId::TimeEnter,
         SoundId::TimeLoop,
         SoundId::TimeExit,
+        SoundId::LocationSwitch,
     ];
 
     fn bytes(self) -> &'static [u8] {
@@ -127,6 +131,7 @@ impl SoundId {
             SoundId::TimeEnter => include_bytes!("../assets/sounds/time_enter.ogg"),
             SoundId::TimeLoop => include_bytes!("../assets/sounds/time_loop.ogg"),
             SoundId::TimeExit => include_bytes!("../assets/sounds/time_exit.ogg"),
+            SoundId::LocationSwitch => include_bytes!("../assets/sounds/white_noise_fade.ogg"),
         }
     }
 }
@@ -569,6 +574,20 @@ impl AudioManager {
         };
 
         backend.play(sound.slot(), playback_rate, gain);
+    }
+
+    // Сюжетные звуки не должны растягиваться замедлением: помехи
+    // переключения локации обязаны совпасть со сменой карты по времени.
+    pub fn play_normal(&mut self, sound: GameSound) {
+        if self.volume <= 0.0 {
+            return;
+        }
+
+        let Some(backend) = &mut self.backend else {
+            return;
+        };
+
+        backend.play(sound.slot(), 1.0, 1.0);
     }
 
     // Общая громкость SFX: музыка живёт на отдельном канале.

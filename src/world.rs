@@ -1,5 +1,5 @@
 use crate::assets::Assets;
-use crate::audio::AudioManager;
+use crate::audio::{AudioManager, GameSound};
 use crate::camera::CameraManager;
 use crate::dialogue::{ActiveDialogue, DialogueLine, confirm_pressed, draw as draw_dialogue};
 use crate::display::Display;
@@ -203,6 +203,7 @@ impl Game {
         self.camera_manager.set_time_slow_active(false);
         self.camera_manager
             .update_time_slow(self.time_manager.real_dt);
+        self.audio_manager.play_normal(GameSound::LocationSwitch);
     }
 
     fn update_location_switch(&mut self) {
