@@ -234,7 +234,12 @@ impl Game {
     }
 
     fn draw_entities(&self) {
-        for enemy in self.scene.enemies.iter().filter(|e| e.char.is_dead) {
+        for enemy in self
+            .scene
+            .enemies
+            .iter()
+            .filter(|e| e.char.is_dead || e.char.knock.is_active())
+        {
             enemy.draw(&self.assets);
         }
 
@@ -243,6 +248,7 @@ impl Game {
         }
 
         let slow_intensity = self.camera_manager.time_slow.intensity;
+
         for bullet in &self.scene.bullets {
             if slow_intensity > 0.001 {
                 bullet.draw_traced(60.0 * slow_intensity, slow_intensity);
@@ -251,12 +257,12 @@ impl Game {
             }
         }
 
-        for enemy in self.scene.enemies.iter().filter(|e| !e.char.is_dead) {
-            enemy.draw(&self.assets);
-        }
-
         for dropped in &self.scene.dropped_weapons {
             dropped.draw(&self.assets);
+        }
+
+        for enemy in self.scene.enemies.iter().filter(|e| !e.char.is_dead) {
+            enemy.draw(&self.assets);
         }
 
         self.time_manager.draw_ghosts(&self.assets);
