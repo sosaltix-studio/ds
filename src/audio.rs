@@ -56,6 +56,10 @@ const TIME_EXIT_VOLUME: f32 = 0.5;
 const DUCK_VOLUME: f32 = 0.45;
 const DUCK_SPEED: f32 = 6.0;
 
+// Одинаковые звуки ударов не должны запускаться почти одновременно:
+// удар трубой по двум врагам иначе звучит как удвоенный сэмпл.
+const IMPACT_REPEAT_GUARD: f32 = 0.4;
+
 // Музыка идёт отдельным каналом: своя громкость, не глохнет вместе с эффектами
 // и не зависит от общей громкости игры.
 const DEFAULT_MUSIC_VOLUME: f32 = 0.6;
@@ -132,6 +136,13 @@ impl SoundId {
             SoundId::TimeLoop => include_bytes!("../assets/sounds/time_loop.ogg"),
             SoundId::TimeExit => include_bytes!("../assets/sounds/time_exit.ogg"),
             SoundId::LocationSwitch => include_bytes!("../assets/sounds/white_noise_fade.ogg"),
+        }
+    }
+
+    fn repeat_guard(self) -> f32 {
+        match self {
+            SoundId::Pipe | SoundId::Knife => IMPACT_REPEAT_GUARD,
+            _ => 0.0,
         }
     }
 }
@@ -487,6 +498,7 @@ pub struct AudioManager {
     duck: f32,
     time_loop_playing: bool,
     time_loop_fade: f32,
+    repeat_guards: [f32; SOUND_COUNT],
     slow_playback: bool,
     backend: Option<AudioBackend>,
 }
@@ -502,6 +514,7 @@ impl AudioManager {
             duck: 1.0,
             time_loop_playing: false,
             time_loop_fade: 0.0,
+            repeat_guards: [0.0; SOUND_COUNT],
             slow_playback: false,
             backend,
         };
@@ -567,13 +580,23 @@ impl AudioManager {
             return;
         };
 
+        let id = sound.slot();
+        let repeat_guard = id.repeat_guard();
+        if repeat_guard > 0.0 {
+            let guard = &mut self.repeat_guards[id as usize];
+            if *guard > 0.0 {
+                return;
+            }
+            *guard = repeat_guard;
+        }
+
         let playback_rate = if self.slow_playback {
             SLOW_PLAYBACK_RATE
         } else {
             1.0
         };
 
-        backend.play(sound.slot(), playback_rate, gain);
+        backend.play(id, playback_rate, gain);
     }
 
     // Сюжетные звуки не должны растягиваться замедлением: помехи
@@ -604,6 +627,10 @@ impl AudioManager {
 
     pub fn update(&mut self, time_manager: &TimeManager) {
         let real_dt = time_manager.real_dt;
+
+        for guard in &mut self.repeat_guards {
+            *guard = (*guard - real_dt).max(0.0);
+        }
 
         let was_slowed = self.slow_playback;
         self.slow_playback = time_manager.time_slowed;
