@@ -1,5 +1,6 @@
 use crate::assets::Assets;
-use crate::entity::*;
+use crate::config::*;
+use crate::sprites::*;
 use macroquad::prelude::*;
 
 // Влад иди нахуй
@@ -27,9 +28,9 @@ impl Weapon {
 
     pub fn set_default_ammo(&self) -> u32 {
         match self {
-            Weapon::Rifle => 30,
-            Weapon::Pistol => 12,
-            Weapon::Shotgun => 6,
+            Weapon::Rifle => RIFLE_AMMO,
+            Weapon::Pistol => PISTOL_AMMO,
+            Weapon::Shotgun => SHOTGUN_AMMO,
             _ => 0,
         }
     }
@@ -62,35 +63,36 @@ impl DroppedWeapon {
     }
 
     pub fn collider(&self) -> Rect {
-        Rect::new(self.pos.x - 45.0, self.pos.y - 45.0, 90.0, 90.0)
+        Rect::new(
+            self.pos.x - 45.0,
+            self.pos.y - 45.0,
+            DROPPED_WEAPON_WIDTH,
+            DROPPED_WEAPON_HEIGHT,
+        )
     }
 
     pub fn draw(&self, assets: &Assets) {
         let sprite_idx = match self.weapon {
-            Weapon::Pipe => 0.0,
-            Weapon::Knife => 1.0,
-            Weapon::Pistol => 2.0,
-            Weapon::Rifle => 3.0,
-            Weapon::Shotgun => 4.0,
+            Weapon::Pipe => PIPE_IDX,
+            Weapon::Knife => KNIFE_IDX,
+            Weapon::Pistol => PISTOL_IDX,
+            Weapon::Rifle => RIFLE_IDX,
+            Weapon::Shotgun => SHOTGUN_IDX,
             _ => return,
         };
 
-        let frame_size = 48.0;
-        let scale = 2.4;
-        let scaled_size = frame_size * scale;
-
         draw_texture_ex(
             &assets.weapons,
-            self.pos.x - scaled_size / 2.0,
-            self.pos.y - scaled_size / 2.0,
+            self.pos.x - SCALED_SIZE / 2.0,
+            self.pos.y - SCALED_SIZE / 2.0,
             WHITE,
             DrawTextureParams {
-                dest_size: Some(vec2(scaled_size, scaled_size)),
+                dest_size: Some(vec2(SCALED_SIZE, SCALED_SIZE)),
                 source: Some(Rect::new(
-                    sprite_idx * frame_size,
+                    sprite_idx * SPRITE_SIZE,
                     0.0,
-                    frame_size,
-                    frame_size,
+                    SPRITE_SIZE,
+                    SPRITE_SIZE,
                 )),
                 rotation: self.rotation,
                 pivot: Some(self.pos),

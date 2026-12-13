@@ -55,7 +55,11 @@ mod scene;
 
 mod dialogue;
 
-pub const SCALE: f32 = 2.2;
+mod config;
+
+mod sprites;
+
+mod animation;
 
 fn window_conf() -> Conf {
     Conf {

@@ -1,23 +1,17 @@
+use crate::config::{CAMERA_SMOOTH_SPEED, MAX_LOOK_OFFSET};
 use crate::display::{Display, WORLD_VIEW};
 use crate::effects::TimeSlowEffect;
 use crate::time::TimeManager;
 use macroquad::prelude::*;
 
-pub const MAX_LOOK_OFFSET: f32 = 300.0;
-pub const CAMERA_SMOOTH_SPEED: f32 = 4.0;
-
 pub struct CameraManager {
     pub camera: Camera2D,
-
     target_pos: Vec2,
     bounds: Option<Rect>,
-
     shake_timer: f32,
     shake_duration: f32,
     shake_intensity: f32,
-
     pub time_slow: TimeSlowEffect,
-
     scene_target: RenderTarget,
 }
 

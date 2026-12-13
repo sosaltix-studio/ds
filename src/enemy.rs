@@ -1,20 +1,12 @@
 use crate::assets::Assets;
 use crate::audio::{AudioManager, GameSound};
 use crate::bullets::{Bullet, BulletOwner};
+use crate::config::*;
 use crate::entity::*;
 use crate::player::Player;
 use crate::tilemap::{TilemapManager, WorldManager};
 use crate::weapons::*;
 use macroquad::prelude::*;
-
-const BACK_VISION_RADIUS: f32 = 300.0;
-const RANGED_RETREAT_DISTANCE: f32 = 180.0;
-const RETREAT_HYSTERESIS: f32 = 60.0;
-const REACTION_TIME: f32 = 0.2;
-const ROTATION_SPEED: f32 = 30.0;
-const MELEE_ATTACK_CD: f32 = 0.5;
-const FISTS_ATTACK_CD: f32 = 1.0;
-const WEAPON_PICKUP_RADIUS: f32 = 32.0;
 
 fn rotate_towards(current: f32, target: f32, max_delta: f32) -> f32 {
     let diff = (target - current + std::f32::consts::PI).rem_euclid(2.0 * std::f32::consts::PI)

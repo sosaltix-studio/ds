@@ -1,7 +1,7 @@
-use crate::SCALE;
 use crate::audio::AudioManager;
 use crate::blood::BloodManager;
 use crate::bullets::{Bullet, update_bullets};
+use crate::config::SCALE;
 use crate::enemy::{Enemy, alert_enemies};
 use crate::input::GameInput;
 use crate::level::{Level, handle_map_switch};

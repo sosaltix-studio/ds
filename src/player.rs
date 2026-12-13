@@ -1,15 +1,15 @@
 use crate::assets::Assets;
 use crate::audio::{AudioManager, GameSound};
 use crate::bullets::{Bullet, BulletOwner};
+use crate::config::*;
 use crate::enemy::Enemy;
 use crate::entity::*;
 use crate::input::GameInput;
+use crate::sprites::*;
 use crate::tilemap::WorldManager;
 use crate::time::TimeManager;
 use crate::weapons::{DroppedWeapon, Weapon};
 use macroquad::prelude::*;
-
-pub const TIME_SLOW_SPEED_MULT: f32 = 2.0;
 
 // Структура игрока
 pub struct Player {
@@ -161,15 +161,16 @@ impl Player {
     }
 
     fn handle_ability(&mut self, input: &GameInput, real_dt: f32) {
-        if (input.ability_pressed && self.ability_charge > 20.0)
+        if (input.ability_pressed && self.ability_charge > ABILITY_MIN_ACTIVATION)
             || (self.ability_active && self.ability_charge > 0.0 && input.ability_pressed)
         {
             self.char.speed = PLAYER_SPEED * TIME_SLOW_SPEED_MULT;
-            self.ability_charge -= 30.0 * real_dt;
+            self.ability_charge -= ABILITY_DRAIN_PER_SEC * real_dt;
             self.ability_active = true;
         } else {
             self.char.speed = PLAYER_SPEED;
-            self.ability_charge = self.ability_charge.clamp(0.0, 100.0) + 10.0 * real_dt;
+            self.ability_charge =
+                (self.ability_charge + ABILITY_RECHARGE_PER_SEC * real_dt).clamp(0.0, ABILITY_MAX);
             self.ability_active = false;
         }
     }
