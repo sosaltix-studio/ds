@@ -10,7 +10,10 @@
 //! звук в главном потоке игры. OGG декодируется внутри wasm, поэтому звук не
 //! зависит от того, поддерживает ли браузер Ogg Vorbis.
 
+use crate::audio::MusicTrack;
 use kira::sound::static_sound::StaticSoundData;
+use std::collections::HashMap;
+use std::io::Cursor;
 
 unsafe extern "C" {
     /// Создаёт `AudioContext` и возвращает его частоту дискретизации.
@@ -41,14 +44,29 @@ unsafe extern "C" {
     /// Останавливает текущий луп.
     fn ds_audio_loop_stop();
 
-    /// Громкость всего микса.
-    fn ds_audio_set_master(gain: f32);
+    /// Громкость SFX (музыка управляется отдельно).
+    fn ds_audio_set_sfx(gain: f32);
+
+    /// Запускает музыку на отдельном канале: `id`, скорость, громкость.
+    fn ds_audio_music_start(id: u32, rate: f64, gain: f32);
+
+    /// Меняет скорость музыки (используется для замедления времени).
+    fn ds_audio_music_rate(rate: f64);
+
+    /// Меняет громкость музыкального канала.
+    fn ds_audio_music_volume(gain: f32);
+
+    /// Останавливает текущий музыкальный трек.
+    fn ds_audio_music_stop();
 
     /// Останавливает всё и закрывает `AudioContext`.
     fn ds_audio_shutdown();
 }
 
-pub struct WebAudio;
+pub struct WebAudio {
+    next_music_id: u32,
+    music_ids: HashMap<&'static str, u32>,
+}
 
 impl WebAudio {
     pub fn new(sounds: &[StaticSoundData]) -> Result<Self, String> {
@@ -66,15 +84,18 @@ impl WebAudio {
 
         unsafe { ds_audio_start() };
 
-        Ok(Self)
+        Ok(Self {
+            next_music_id: sounds.len() as u32,
+            music_ids: HashMap::new(),
+        })
     }
 
     pub fn play(&mut self, id: u32, rate: f64, gain: f32) {
         unsafe { ds_audio_play(id, rate, gain) };
     }
 
-    pub fn set_master_volume(&mut self, volume: f32) {
-        unsafe { ds_audio_set_master(volume) };
+    pub fn set_sfx_volume(&mut self, volume: f32) {
+        unsafe { ds_audio_set_sfx(volume) };
     }
 
     pub fn start_loop(&mut self, id: u32, gain: f32) {
@@ -87,6 +108,46 @@ impl WebAudio {
 
     pub fn stop_loop(&mut self) {
         unsafe { ds_audio_loop_stop() };
+    }
+
+    pub fn play_music(&mut self, track: &'static MusicTrack, rate: f64, gain: f32) {
+        let id = match self.music_ids.get(track.name).copied() {
+            Some(id) => id,
+            None => {
+                // Трек декодируется и уходит в WebAudio только при первом запуске.
+                let data = match StaticSoundData::from_cursor(Cursor::new(track.bytes)) {
+                    Ok(data) => data,
+                    Err(error) => {
+                        eprintln!("не удалось загрузить трек '{}': {error}", track.name);
+                        return;
+                    }
+                };
+
+                let id = self.next_music_id;
+                if let Err(error) = upload(id as usize, &data) {
+                    eprintln!("не удалось загрузить трек '{}': {error}", track.name);
+                    return;
+                }
+
+                self.next_music_id += 1;
+                self.music_ids.insert(track.name, id);
+                id
+            }
+        };
+
+        unsafe { ds_audio_music_start(id, rate, gain) };
+    }
+
+    pub fn stop_music(&mut self) {
+        unsafe { ds_audio_music_stop() };
+    }
+
+    pub fn set_music_rate(&mut self, rate: f64) {
+        unsafe { ds_audio_music_rate(rate) };
+    }
+
+    pub fn set_music_volume(&mut self, volume: f32) {
+        unsafe { ds_audio_music_volume(volume) };
     }
 }
 

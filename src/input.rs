@@ -1,7 +1,7 @@
+use crate::config::LOCK_RADIUS;
+use crate::display::Display;
 use crate::scene::Scene;
 use macroquad::prelude::*;
-
-pub const LOCK_RADIUS: f32 = 100.0;
 
 pub struct VirtualCursor {
     pub world_pos: Vec2,
@@ -88,11 +88,11 @@ pub struct GameInput {
     pub ability_pressed: bool,
 }
 
-pub fn collect_input(camera: &Camera2D) -> GameInput {
-    collect_pc_input(camera)
+pub fn collect_input(camera: &Camera2D, display: &Display, cursor_margin: f32) -> GameInput {
+    collect_pc_input(camera, display, cursor_margin)
 }
 
-fn collect_pc_input(camera: &Camera2D) -> GameInput {
+fn collect_pc_input(camera: &Camera2D, display: &Display, cursor_margin: f32) -> GameInput {
     let mut move_dir = Vec2::ZERO;
 
     if is_key_down(KeyCode::W) {
@@ -108,7 +108,8 @@ fn collect_pc_input(camera: &Camera2D) -> GameInput {
         move_dir.x += 1.0;
     }
 
-    let mouse_screen = vec2(mouse_position().0, mouse_position().1);
+    let mouse_screen =
+        display.clamp_screen(vec2(mouse_position().0, mouse_position().1), cursor_margin);
     let raw_aim_world_pos = camera.screen_to_world(mouse_screen);
 
     GameInput {

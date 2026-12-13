@@ -1,3 +1,4 @@
+use crate::config::{BULLET_HEIGHT, BULLET_LIFETIME, BULLET_SPEED, BULLET_STEP_SIZE, BULLET_WIDTH};
 use crate::entity::DeathCause;
 use crate::scene::Scene;
 use macroquad::prelude::*;
@@ -22,14 +23,19 @@ impl Bullet {
         Self {
             pos,
             dir: dir.normalize_or_zero(),
-            speed: 3000.0,
-            lifetime: 2.0,
+            speed: BULLET_SPEED,
+            lifetime: BULLET_LIFETIME,
             owner,
         }
     }
 
     pub fn collider(&self) -> Rect {
-        Rect::new(self.pos.x - 2.0, self.pos.y - 2.0, 3.0, 3.0)
+        Rect::new(
+            self.pos.x - BULLET_WIDTH / 2.0,
+            self.pos.y - BULLET_HEIGHT / 2.0,
+            BULLET_WIDTH,
+            BULLET_HEIGHT,
+        )
     }
 
     pub fn draw(&self) {
@@ -66,8 +72,7 @@ pub fn update_bullets(scene: &mut Scene, game_dt: f32) {
         let total_move = bullet.dir * bullet.speed * game_dt;
         let dist = total_move.length();
 
-        let step_size = 8.0;
-        let steps = (dist / step_size).ceil().max(1.0) as usize;
+        let steps = (dist / BULLET_STEP_SIZE).ceil().max(1.0) as usize;
         let step_vec = total_move / (steps as f32);
 
         for _ in 0..steps {

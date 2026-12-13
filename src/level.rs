@@ -1,3 +1,4 @@
+use crate::dialogue::DialogueLine;
 use crate::enemy::Enemy;
 use crate::scene::Scene;
 use crate::tilemap::MapId;
@@ -7,6 +8,10 @@ use macroquad::prelude::*;
 #[derive(Clone)]
 pub struct Level {
     pub map_id: MapId,
+    // Имя трека из assets/music/<name>.ogg. None — музыка для локации не задана.
+    pub music: Option<&'static str>,
+    // Диалог, который запускается при входе на уровень (один раз за забег).
+    pub intro_dialogue: Option<&'static [DialogueLine]>,
     pub player_start: Vec2,
     pub enemies: Vec<Enemy>,
     pub dropped_weapons: Vec<DroppedWeapon>,
@@ -20,6 +25,8 @@ impl Level {
         match map_id {
             MapId::House => Level {
                 map_id: MapId::House,
+                music: None, // TODO: Some("house")
+                intro_dialogue: None,
                 player_start: vec2(600.0, 600.0),
                 enemies: vec![],
                 dropped_weapons: vec![],
@@ -29,8 +36,11 @@ impl Level {
             },
             MapId::Level1_1 => Level {
                 map_id: MapId::Level1_1,
+                music: None, // TODO: Some("level1")
+                intro_dialogue: None,
                 player_start: vec2(88.0, 528.0),
                 enemies: vec![
+                    Enemy::new(vec2(260.0, 528.0), Weapon::Pipe, vec2(-1.0, 0.0)),
                     Enemy::new(vec2(342.0, 900.0), Weapon::Fists, vec2(1.0, 0.0)),
                     Enemy::new(vec2(540.0, 360.0), Weapon::Knife, vec2(0.0, 1.0)),
                     Enemy::new(vec2(990.0, 220.0), Weapon::Shotgun, vec2(0.0, 0.0)),
@@ -94,7 +104,9 @@ impl Level {
     }
 }
 
-pub fn handle_map_switch(scene: &mut Scene) {
+// Возвращает следующую карту, если игрок вошёл в выход. Сама смена
+// происходит в Game в пике переключения локации, чтобы экран был закрыт.
+pub fn pending_map_switch(scene: &Scene) -> Option<MapId> {
     if scene
         .current_level
         .exit_trigger
@@ -102,16 +114,8 @@ pub fn handle_map_switch(scene: &mut Scene) {
         && !scene.player.is_executing
         && !scene.player.char.is_dead
     {
-        if let Some(next_map) = scene.current_level.next_map {
-            let target_pos = scene.current_level.next_player_pos;
-            scene.current_level = Level::get(next_map);
-
-            scene.world_manager.switch_to(scene.current_level.map_id);
-            scene.player.char.pos = target_pos;
-            scene.enemies = scene.current_level.enemies.clone();
-            scene.dropped_weapons = scene.current_level.dropped_weapons.clone();
-            scene.bullets.clear();
-            scene.blood_pools.clear();
-        }
+        scene.current_level.next_map
+    } else {
+        None
     }
 }

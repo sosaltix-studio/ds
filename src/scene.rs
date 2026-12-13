@@ -1,10 +1,10 @@
-use crate::SCALE;
 use crate::audio::AudioManager;
 use crate::blood::BloodManager;
 use crate::bullets::{Bullet, update_bullets};
+use crate::config::SCALE;
 use crate::enemy::{Enemy, alert_enemies};
 use crate::input::GameInput;
-use crate::level::{Level, handle_map_switch};
+use crate::level::{Level, pending_map_switch};
 use crate::player::Player;
 use crate::tilemap::{MapId, WorldManager};
 use crate::time::TimeManager;
@@ -46,14 +46,34 @@ impl Scene {
         self.blood_pools.clear();
     }
 
+    pub fn release_waiting_enemies(&mut self) {
+        let player_pos = self.player.char.pos;
+        for enemy in &mut self.enemies {
+            enemy.release(player_pos);
+        }
+    }
+
+    // Переносит игрока на следующую карту. Вызывается из Game в момент,
+    // когда экран переключения локации полностью закрыт помехами.
+    pub fn switch_map(&mut self, next_map: MapId) {
+        let target_pos = self.current_level.next_player_pos;
+        self.current_level = Level::get(next_map);
+
+        self.world_manager.switch_to(self.current_level.map_id);
+        self.player.char.pos = target_pos;
+        self.enemies = self.current_level.enemies.clone();
+        self.dropped_weapons = self.current_level.dropped_weapons.clone();
+        self.bullets.clear();
+        self.blood_pools.clear();
+        self.last_shot_pos = None;
+    }
+
     pub fn update(
         &mut self,
         time_manager: &TimeManager,
         input: &GameInput,
         audio_manager: &mut AudioManager,
-    ) -> bool {
-        let previous_map = self.current_level.map_id;
-
+    ) -> Option<MapId> {
         // borrow cheker соси хуй, я нихуя не могу по другому сделать блять, максимум высрать 2 струкстуры отдельные со ссылками на хуйню которая будет в функции передоваться
         self.player.update(
             input,
@@ -61,7 +81,7 @@ impl Scene {
             audio_manager,
             &mut self.enemies,
             &mut self.dropped_weapons,
-            &mut self.world_manager,
+            &self.world_manager,
             &mut self.bullets,
             &mut self.last_shot_pos,
         );
@@ -92,8 +112,6 @@ impl Scene {
             alert_enemies(&mut self.enemies, shot_pos);
         }
 
-        handle_map_switch(self);
-
-        self.current_level.map_id != previous_map
+        pending_map_switch(self)
     }
 }

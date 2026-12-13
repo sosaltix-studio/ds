@@ -1,56 +1,11 @@
-use crate::SCALE;
+use crate::animation::AnimationState;
 use crate::audio::{AudioManager, GameSound};
 use crate::bullets::{Bullet, BulletOwner};
+use crate::config::*;
+use crate::sprites::*;
 use crate::tilemap::TilemapManager;
 use crate::weapons::{DroppedWeapon, Weapon};
 use macroquad::prelude::*;
-
-pub const PLAYER_SPEED: f32 = 400.0;
-pub const ENEMY_SPEED: f32 = 300.0;
-
-pub const MOVE_WIDTH: f32 = 24.0;
-pub const MOVE_HEIGHT: f32 = 24.0;
-
-pub const DAMAGE_WIDTH: f32 = 32.0;
-pub const DAMAGE_HEIGHT: f32 = 32.0;
-
-// Настройка спрайтов и смещения центра
-pub const SPRITE_SIZE: f32 = 48.0;
-pub const SCALED_SIZE: f32 = SPRITE_SIZE * SCALE;
-
-// Сдвиг текстур (тайлсет кривой что пиздец)
-pub const SPRITE_OFFSET_X: f32 = 4.0;
-pub const SPRITE_OFFSET_Y: f32 = 0.0;
-
-// Константы строк и кадров для тайлсета
-// Кулаки
-pub const PUNCH_ROW: usize = 0;
-pub const PUNCH_FRAMES: usize = 7;
-
-// Труба
-pub const PIPE_ROW: usize = 1;
-pub const PIPE_FRAMES: usize = 7;
-
-// Нож
-pub const KNIFE_ROW: usize = 2;
-pub const KNIFE_FRAMES: usize = 5;
-
-// Пистолет
-pub const PISTOL_ROW: usize = 3;
-pub const PISTOL_FRAMES: usize = 2;
-
-// Автомат
-pub const RIFLE_ROW: usize = 4;
-pub const RIFLE_FRAMES: usize = 2;
-
-pub const SHOTGUN_ROW: usize = 5;
-pub const SHOTGUN_FRAMES: usize = 2;
-
-// Ноги
-pub const LEGS_ROW: usize = 6;
-pub const LEGS_FRAMES: usize = 14;
-
-pub const DEAD_ROW: usize = 7;
 
 // Причина смерти выбирает пару кадров трупа в DEAD_ROW
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,11 +14,6 @@ pub enum DeathCause {
     Firearm,
     Blunt,
 }
-
-// По два кадра на каждую причину: нож, огнестрел, кулаки/труба
-const DEAD_KNIFE_START: usize = 0;
-const DEAD_FIREARM_START: usize = 2;
-const DEAD_BLUNT_START: usize = 4;
 
 impl DeathCause {
     // Случайный кадр из пары; вызывается один раз в момент смерти
@@ -74,80 +24,6 @@ impl DeathCause {
             DeathCause::Blunt => DEAD_BLUNT_START,
         };
         start + rand::gen_range(0usize, 2)
-    }
-}
-
-pub const KNOCK_ROW: usize = 11;
-
-pub const EXECUTE_PIPE_ROW: usize = 8;
-pub const EXECUTE_PIPE_FRAMES: usize = 6;
-
-pub const EXECUTE_FISTS_ROW: usize = 9;
-pub const EXECUTE_FISTS_FRAMES: usize = 7;
-
-pub const EXECUTE_KNIFE_ROW: usize = 10;
-pub const EXECUTE_KNIFE_FRAMES: usize = 5;
-
-pub const ATTACK_RADIUS: f32 = 100.0;
-pub const RIFLE_CD: f32 = 0.1;
-pub const PISTOL_CD: f32 = 0.3;
-pub const SHOTGUN_CD: f32 = 0.6;
-pub const MELEE_ATTACK_TIME: f32 = 0.2;
-pub const MELEE_CLOSE_ATTACK_RADIUS: f32 = 20.0;
-pub const PLAYER_STUN_TIME: f32 = 0.6;
-
-// Структура анимаций
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AnimationState {
-    pub current_frame: usize,
-    frame_timer: f32,
-    frame_delay: f32,
-    pub num_frames: usize,
-    pub row_index: f32,
-}
-
-impl AnimationState {
-    pub fn new(num_frames: usize, fps: f32, row_index: usize) -> Self {
-        Self {
-            current_frame: 0,
-            frame_timer: 0.0,
-            frame_delay: 1.0 / fps,
-            num_frames,
-            row_index: row_index as f32,
-        }
-    }
-
-    pub fn update(&mut self, game_dt: f32) -> bool {
-        if self.num_frames <= 1 {
-            return false;
-        }
-
-        self.frame_timer += game_dt;
-        if self.frame_timer >= self.frame_delay {
-            self.frame_timer -= self.frame_delay;
-            let next_frame = self.current_frame + 1;
-
-            if next_frame >= self.num_frames {
-                self.current_frame = 0;
-                return true;
-            } else {
-                self.current_frame = next_frame;
-            }
-        }
-        false
-    }
-
-    pub fn set_state(&mut self, row: usize, num_frames: usize, fps: f32) {
-        self.row_index = row as f32;
-        self.num_frames = num_frames;
-        self.frame_delay = 1.0 / fps;
-        self.current_frame = 0;
-        self.frame_timer = 0.0;
-    }
-
-    pub fn reset(&mut self) {
-        self.current_frame = 0;
-        self.frame_timer = 0.0;
     }
 }
 
@@ -396,12 +272,10 @@ impl Char {
 
         match self.weapon {
             Weapon::Shotgun => {
-                let pellets = 6;
-                let spread_angle = 0.15;
                 let base_angle = dir.y.atan2(dir.x);
 
-                for i in 0..pellets {
-                    let offset = (i as f32 / (pellets - 1) as f32 - 0.5) * spread_angle;
+                for i in 0..SHOTGUN_PELLETS {
+                    let offset = (i as f32 / (SHOTGUN_PELLETS - 1) as f32 - 0.5) * SHOTGUN_SPREAD;
                     let angle = base_angle + offset;
                     let pellet_dir = vec2(angle.cos(), angle.sin());
                     bullets.push(Bullet::new(self.pos, pellet_dir, owner));

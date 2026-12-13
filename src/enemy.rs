@@ -1,20 +1,12 @@
 use crate::assets::Assets;
 use crate::audio::{AudioManager, GameSound};
 use crate::bullets::{Bullet, BulletOwner};
+use crate::config::*;
 use crate::entity::*;
 use crate::player::Player;
 use crate::tilemap::{TilemapManager, WorldManager};
 use crate::weapons::*;
 use macroquad::prelude::*;
-
-const BACK_VISION_RADIUS: f32 = 300.0;
-const RETREAT_DISTANCE: f32 = 180.0;
-const RETREAT_HYSTERESIS: f32 = 60.0;
-const REACTION_TIME: f32 = 0.2;
-const ROTATION_SPEED: f32 = 30.0;
-const MELEE_ATTACK_CD: f32 = 0.5;
-const FISTS_ATTACK_CD: f32 = 1.0;
-const WEAPON_PICKUP_RADIUS: f32 = 32.0;
 
 fn rotate_towards(current: f32, target: f32, max_delta: f32) -> f32 {
     let diff = (target - current + std::f32::consts::PI).rem_euclid(2.0 * std::f32::consts::PI)
@@ -29,6 +21,7 @@ fn rotate_towards(current: f32, target: f32, max_delta: f32) -> f32 {
 // Состояния
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EnemyState {
+    Waiting,
     Patrol,
     MeleeChase,
     RangedChase,
@@ -73,6 +66,14 @@ impl Enemy {
         }
     }
 
+    // Враг для сценарной сцены: стоит, смотрит на игрока и не агрится,
+    // пока его не отпустят через release().
+    pub fn waiting(pos: Vec2, weapon: Weapon, facing: Vec2) -> Self {
+        let mut enemy = Self::new(pos, weapon, facing);
+        enemy.state = EnemyState::Waiting;
+        enemy
+    }
+
     pub fn update(
         &mut self,
         game_dt: f32,
@@ -98,6 +99,14 @@ impl Enemy {
             }
 
             if self.handle_dead(player, dropped_weapons, audio_manager, active_map) {
+                return;
+            }
+
+            if self.state == EnemyState::Waiting {
+                self.face_towards(player.char.pos);
+                self.char.is_moving = false;
+                self.char.is_attacking = false;
+                self.char.legs_anim.reset();
                 return;
             }
 
@@ -157,7 +166,7 @@ impl Enemy {
             match player.char.weapon {
                 Weapon::Fists => {
                     if !self.char.knock.is_active() {
-                        self.char.knock_char(dropped_weapons, 4.0);
+                        self.char.knock_char(dropped_weapons, FISTS_KNOCK_TIME);
                         return true;
                     }
                 }
@@ -300,7 +309,7 @@ impl Enemy {
             self.path = active_map.find_path(self.char.pos, target);
             self.path_index = 0;
             self.path_target = Some(target);
-            self.repath_timer = 0.25;
+            self.repath_timer = REPATH_INTERVAL;
         } else {
             // Храним точную цель, к которой построен маршрут.
             self.path_target = Some(target);
@@ -429,6 +438,8 @@ impl Enemy {
         let active_map = world_manager.get_active();
 
         match self.state {
+            EnemyState::Waiting => {}
+
             EnemyState::SeekWeapon => {
                 self.char.is_attacking = false;
 
@@ -498,7 +509,12 @@ impl Enemy {
                     self.last_known_pos.unwrap_or(player.char.pos)
                 };
 
-                self.chase_move(target, active_map, game_dt, true);
+                if sees_player && dist_to_player < MELEE_CLOSE_ATTACK_RADIUS {
+                    self.char.is_moving = false;
+                    self.clear_path();
+                } else {
+                    self.chase_move(target, active_map, game_dt, true);
+                }
 
                 let fists_ready =
                     self.char.weapon != Weapon::Fists || !player.char.knock.is_active();
@@ -566,18 +582,18 @@ impl Enemy {
                         let angle_diff = (target_rot - self.char.rotation + std::f32::consts::PI)
                             .rem_euclid(2.0 * std::f32::consts::PI)
                             - std::f32::consts::PI;
-                        if angle_diff.abs() < 0.3 {
+                        if angle_diff.abs() < AIM_TOLERANCE {
                             is_aimed = true;
                         }
                     }
 
-                    if dist_to_player < RETREAT_DISTANCE {
+                    if dist_to_player < RANGED_RETREAT_DISTANCE {
                         let away_dir = if dir_to_player == Vec2::ZERO {
                             -vec2(self.char.rotation.cos(), self.char.rotation.sin())
                         } else {
                             -dir_to_player
                         };
-                        let retreat_goal = self.char.pos + away_dir * 100.0;
+                        let retreat_goal = self.char.pos + away_dir * RETREAT_GOAL_DISTANCE;
                         self.clear_path();
                         self.char.is_moving = self.move_with_avoidance(
                             away_dir,
@@ -585,7 +601,7 @@ impl Enemy {
                             retreat_goal,
                             active_map,
                         );
-                    } else if dist_to_player > RETREAT_DISTANCE + RETREAT_HYSTERESIS {
+                    } else if dist_to_player > RANGED_RETREAT_DISTANCE + RETREAT_HYSTERESIS {
                         self.chase_move(player.char.pos, active_map, game_dt, false);
                     } else {
                         self.char.is_moving = false;
@@ -653,6 +669,25 @@ impl Enemy {
         }
     }
 
+    fn face_towards(&mut self, target: Vec2) {
+        let to_target = target - self.char.pos;
+        if to_target.length_squared() <= 1.0 {
+            return;
+        }
+
+        let rotation = to_target.y.atan2(to_target.x);
+        self.char.rotation = rotation;
+        self.char.legs_rotation = rotation;
+    }
+
+    // Отпускает врага из сценарного ожидания в обычный бой.
+    pub fn release(&mut self, player_pos: Vec2) {
+        if self.state == EnemyState::Waiting {
+            self.last_known_pos = Some(player_pos);
+            self.chase_state();
+        }
+    }
+
     pub fn die(&mut self, dropped_weapons: &mut Vec<DroppedWeapon>, cause: DeathCause) {
         self.clear_path();
         self.char.char_die(dropped_weapons, cause);
@@ -664,9 +699,8 @@ impl Enemy {
 }
 
 pub fn alert_enemies(enemies: &mut [Enemy], shot_pos: Vec2) {
-    const SOUND_RADIUS: f32 = 1000.0;
     for enemy in enemies.iter_mut() {
-        if !enemy.char.is_dead && enemy.char.pos.distance(shot_pos) <= SOUND_RADIUS {
+        if !enemy.char.is_dead && enemy.char.pos.distance(shot_pos) <= ALERT_RADIUS {
             enemy.last_known_pos = Some(shot_pos);
             if enemy.state == EnemyState::Patrol {
                 enemy.chase_state();

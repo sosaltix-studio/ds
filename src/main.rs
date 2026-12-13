@@ -43,6 +43,8 @@ mod input;
 
 mod camera;
 
+mod display;
+
 mod logs;
 
 mod level;
@@ -51,7 +53,13 @@ mod lighting;
 
 mod scene;
 
-pub const SCALE: f32 = 2.2;
+mod dialogue;
+
+mod config;
+
+mod sprites;
+
+mod animation;
 
 fn window_conf() -> Conf {
     Conf {
