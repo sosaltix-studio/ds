@@ -1,13 +1,10 @@
 use crate::animation::AnimationState;
 use crate::audio::{AudioManager, GameSound};
 use crate::bullets::{Bullet, BulletOwner};
-use crate::enemy::Enemy;
-use crate::level::Level;
-use crate::player::Player;
+use crate::config::*;
 use crate::sprites::*;
 use crate::tilemap::TilemapManager;
 use crate::weapons::{DroppedWeapon, Weapon};
-use crate::{config::*, player};
 use macroquad::prelude::*;
 
 // Причина смерти выбирает пару кадров трупа в DEAD_ROW
