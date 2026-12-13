@@ -68,7 +68,7 @@ impl Scene {
             audio_manager,
             &mut self.enemies,
             &mut self.dropped_weapons,
-            &mut self.world_manager,
+            &self.world_manager,
             &mut self.bullets,
             &mut self.last_shot_pos,
         );
