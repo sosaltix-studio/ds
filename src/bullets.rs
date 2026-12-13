@@ -31,8 +31,8 @@ impl Bullet {
 
     pub fn collider(&self) -> Rect {
         Rect::new(
-            self.pos.x - 2.0,
-            self.pos.y - 2.0,
+            self.pos.x - BULLET_WIDTH / 2.0,
+            self.pos.y - BULLET_HEIGHT / 2.0,
             BULLET_WIDTH,
             BULLET_HEIGHT,
         )

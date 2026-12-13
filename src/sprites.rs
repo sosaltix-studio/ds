@@ -3,6 +3,7 @@ use crate::config::SCALE;
 // Настройка спрайтов и смещения центра
 pub const SPRITE_SIZE: f32 = 48.0;
 pub const SCALED_SIZE: f32 = SPRITE_SIZE * SCALE;
+pub const DROPPED_WEAPON_SCALE: f32 = 2.4;
 
 // Сдвиг текстур (тайлсет кривой что пиздец)
 pub const SPRITE_OFFSET_X: f32 = 4.0;

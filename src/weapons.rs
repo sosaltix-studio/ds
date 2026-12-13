@@ -64,8 +64,8 @@ impl DroppedWeapon {
 
     pub fn collider(&self) -> Rect {
         Rect::new(
-            self.pos.x - 45.0,
-            self.pos.y - 45.0,
+            self.pos.x - DROPPED_WEAPON_WIDTH / 2.0,
+            self.pos.y - DROPPED_WEAPON_HEIGHT / 2.0,
             DROPPED_WEAPON_WIDTH,
             DROPPED_WEAPON_HEIGHT,
         )
@@ -81,13 +81,15 @@ impl DroppedWeapon {
             _ => return,
         };
 
+        let scaled_size = SPRITE_SIZE * DROPPED_WEAPON_SCALE;
+
         draw_texture_ex(
             &assets.weapons,
-            self.pos.x - SCALED_SIZE / 2.0,
-            self.pos.y - SCALED_SIZE / 2.0,
+            self.pos.x - scaled_size / 2.0,
+            self.pos.y - scaled_size / 2.0,
             WHITE,
             DrawTextureParams {
-                dest_size: Some(vec2(SCALED_SIZE, SCALED_SIZE)),
+                dest_size: Some(vec2(scaled_size, scaled_size)),
                 source: Some(Rect::new(
                     sprite_idx * SPRITE_SIZE,
                     0.0,
