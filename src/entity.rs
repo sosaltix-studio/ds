@@ -275,12 +275,10 @@ impl Char {
 
         match self.weapon {
             Weapon::Shotgun => {
-                let pellets = 6;
-                let spread_angle = 0.15;
                 let base_angle = dir.y.atan2(dir.x);
 
-                for i in 0..pellets {
-                    let offset = (i as f32 / (pellets - 1) as f32 - 0.5) * spread_angle;
+                for i in 0..SHOTGUN_PELLETS {
+                    let offset = (i as f32 / (SHOTGUN_PELLETS - 1) as f32 - 0.5) * SHOTGUN_SPREAD;
                     let angle = base_angle + offset;
                     let pellet_dir = vec2(angle.cos(), angle.sin());
                     bullets.push(Bullet::new(self.pos, pellet_dir, owner));

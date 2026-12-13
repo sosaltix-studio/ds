@@ -26,7 +26,7 @@ impl Player {
         Self {
             char: Char::new(PLAYER_SPEED, 0.0, Weapon::Fists, Vec2::new(0.0, 0.0)),
             ability_active: false,
-            ability_charge: 100.0,
+            ability_charge: ABILITY_MAX,
             is_executing: false,
             execution_orig_pos: Vec2::ZERO,
             executing_enemy_idx: None,
@@ -276,7 +276,7 @@ impl Player {
         self.execution_orig_pos = pos;
         self.executing_enemy_idx = None;
         self.ability_active = false;
-        self.ability_charge = 100.0;
+        self.ability_charge = ABILITY_MAX;
     }
 
     pub fn stun(&mut self, duration: f32, dropped_weapons: &mut Vec<DroppedWeapon>) {

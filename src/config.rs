@@ -30,17 +30,27 @@ pub const REACTION_TIME: f32 = 0.2;
 pub const ROTATION_SPEED: f32 = 30.0;
 pub const MELEE_ATTACK_CD: f32 = 0.5;
 pub const FISTS_ATTACK_CD: f32 = 1.0;
+pub const FISTS_KNOCK_TIME: f32 = 4.0;
 pub const WEAPON_PICKUP_RADIUS: f32 = 32.0;
+pub const REPATH_INTERVAL: f32 = 0.25;
+pub const AIM_TOLERANCE: f32 = 0.3;
+pub const RETREAT_GOAL_DISTANCE: f32 = 100.0;
+pub const ALERT_RADIUS: f32 = 1000.0;
 
 // Оружие
 pub const RIFLE_AMMO: u32 = 30;
 pub const PISTOL_AMMO: u32 = 12;
 pub const SHOTGUN_AMMO: u32 = 6;
+pub const SHOTGUN_PELLETS: usize = 6;
+pub const SHOTGUN_SPREAD: f32 = 0.15;
 pub const DROPPED_WEAPON_WIDTH: f32 = 90.0;
 pub const DROPPED_WEAPON_HEIGHT: f32 = 90.0;
 pub const RIFLE_CD: f32 = 0.1;
 pub const PISTOL_CD: f32 = 0.3;
 pub const SHOTGUN_CD: f32 = 0.6;
+
+// Прицеливание
+pub const LOCK_RADIUS: f32 = 100.0;
 
 // Пули
 pub const BULLET_SPEED: f32 = 3000.0;

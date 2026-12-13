@@ -1,8 +1,7 @@
+use crate::config::LOCK_RADIUS;
 use crate::display::Display;
 use crate::scene::Scene;
 use macroquad::prelude::*;
-
-pub const LOCK_RADIUS: f32 = 100.0;
 
 pub struct VirtualCursor {
     pub world_pos: Vec2,

@@ -166,7 +166,7 @@ impl Enemy {
             match player.char.weapon {
                 Weapon::Fists => {
                     if !self.char.knock.is_active() {
-                        self.char.knock_char(dropped_weapons, 4.0);
+                        self.char.knock_char(dropped_weapons, FISTS_KNOCK_TIME);
                         return true;
                     }
                 }
@@ -309,7 +309,7 @@ impl Enemy {
             self.path = active_map.find_path(self.char.pos, target);
             self.path_index = 0;
             self.path_target = Some(target);
-            self.repath_timer = 0.25;
+            self.repath_timer = REPATH_INTERVAL;
         } else {
             // Храним точную цель, к которой построен маршрут.
             self.path_target = Some(target);
@@ -582,7 +582,7 @@ impl Enemy {
                         let angle_diff = (target_rot - self.char.rotation + std::f32::consts::PI)
                             .rem_euclid(2.0 * std::f32::consts::PI)
                             - std::f32::consts::PI;
-                        if angle_diff.abs() < 0.3 {
+                        if angle_diff.abs() < AIM_TOLERANCE {
                             is_aimed = true;
                         }
                     }
@@ -593,7 +593,7 @@ impl Enemy {
                         } else {
                             -dir_to_player
                         };
-                        let retreat_goal = self.char.pos + away_dir * 100.0;
+                        let retreat_goal = self.char.pos + away_dir * RETREAT_GOAL_DISTANCE;
                         self.clear_path();
                         self.char.is_moving = self.move_with_avoidance(
                             away_dir,
@@ -699,9 +699,8 @@ impl Enemy {
 }
 
 pub fn alert_enemies(enemies: &mut [Enemy], shot_pos: Vec2) {
-    const SOUND_RADIUS: f32 = 1000.0;
     for enemy in enemies.iter_mut() {
-        if !enemy.char.is_dead && enemy.char.pos.distance(shot_pos) <= SOUND_RADIUS {
+        if !enemy.char.is_dead && enemy.char.pos.distance(shot_pos) <= ALERT_RADIUS {
             enemy.last_known_pos = Some(shot_pos);
             if enemy.state == EnemyState::Patrol {
                 enemy.chase_state();
