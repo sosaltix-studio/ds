@@ -106,6 +106,12 @@ impl TimeManager {
         self.real_dt = 0.0;
         self.game_dt = 0.0;
         self.time_slowed = false;
+        self.clear_transients();
+    }
+
+    // Убирает следы замедления, привязанные к миру: после смены
+    // локации старые круги и силуэты рисовались бы поверх новой карты.
+    pub fn clear_transients(&mut self) {
         self.ripples.clear();
         self.ghosts.clear();
         self.ghost_timer = 0.0;

@@ -104,7 +104,9 @@ impl Level {
     }
 }
 
-pub fn handle_map_switch(scene: &mut Scene) {
+// Возвращает следующую карту, если игрок вошёл в выход. Сама смена
+// происходит в Game в пике переключения локации, чтобы экран был закрыт.
+pub fn pending_map_switch(scene: &Scene) -> Option<MapId> {
     if scene
         .current_level
         .exit_trigger
@@ -112,16 +114,8 @@ pub fn handle_map_switch(scene: &mut Scene) {
         && !scene.player.is_executing
         && !scene.player.char.is_dead
     {
-        if let Some(next_map) = scene.current_level.next_map {
-            let target_pos = scene.current_level.next_player_pos;
-            scene.current_level = Level::get(next_map);
-
-            scene.world_manager.switch_to(scene.current_level.map_id);
-            scene.player.char.pos = target_pos;
-            scene.enemies = scene.current_level.enemies.clone();
-            scene.dropped_weapons = scene.current_level.dropped_weapons.clone();
-            scene.bullets.clear();
-            scene.blood_pools.clear();
-        }
+        scene.current_level.next_map
+    } else {
+        None
     }
 }

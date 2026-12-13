@@ -3,9 +3,11 @@ use crate::audio::AudioManager;
 use crate::camera::CameraManager;
 use crate::dialogue::{ActiveDialogue, DialogueLine, confirm_pressed, draw as draw_dialogue};
 use crate::display::Display;
+use crate::effects::LocationSwitchEffect;
 use crate::input::{GameInput, VirtualCursor, collect_input};
 use crate::lighting::LightingManager;
 use crate::scene::Scene;
+use crate::tilemap::MapId;
 use crate::time::TimeManager;
 use crate::ui::{
     GameState, TERMINAL_MUSIC, UiManager, draw_cursor, draw_dead_menu, draw_time_slow_hud, draw_ui,
@@ -25,6 +27,8 @@ pub struct Game {
     pub input: GameInput,
     pub dialogue: Option<ActiveDialogue>,
     pub seen_intro: bool,
+    location_switch: LocationSwitchEffect,
+    pending_map: Option<MapId>,
 }
 
 impl Game {
@@ -51,11 +55,15 @@ impl Game {
             input: GameInput::default(),
             dialogue: None,
             seen_intro: false,
+            location_switch: LocationSwitchEffect::new(),
+            pending_map: None,
         }
     }
 
     pub fn restart(&mut self, raw_aim_world_pos: Vec2) {
         self.dialogue = None;
+        self.location_switch.cancel();
+        self.pending_map = None;
         self.scene.restart();
         self.time_manager.restart();
         self.virtual_cursor.reset(raw_aim_world_pos);
@@ -75,7 +83,11 @@ impl Game {
             GameState::Terminal => self.update_terminal(),
             GameState::Playing => {
                 self.update_playing();
-                self.ui_manager.update(&mut self.audio_manager, &self.input);
+                // Во время переключения локации ввод заблокирован:
+                // нельзя поставить паузу или случайно нажать что-то ещё.
+                if !self.location_switch.is_active() {
+                    self.ui_manager.update(&mut self.audio_manager, &self.input);
+                }
             }
             GameState::Pause => {
                 self.update_paused();
@@ -129,9 +141,14 @@ impl Game {
     }
 
     fn update_playing(&mut self) {
-        let map_changed =
-            self.scene
-                .update(&self.time_manager, &self.input, &mut self.audio_manager);
+        if self.location_switch.is_active() {
+            self.update_location_switch();
+            return;
+        }
+
+        let next_map = self
+            .scene
+            .update(&self.time_manager, &self.input, &mut self.audio_manager);
 
         let ability_active = self.scene.player.ability_active && !self.scene.player.char.is_dead;
         self.time_manager.time_slowed = ability_active;
@@ -154,8 +171,11 @@ impl Game {
         );
         self.audio_manager.update(&self.time_manager);
 
-        if map_changed {
-            self.apply_map_changed();
+        // Игрок вошёл в выход: включаем эффект переключения локации.
+        // Карта сменится в пике помех, когда экран полностью закрыт.
+        if let Some(next_map) = next_map {
+            self.start_location_switch(next_map);
+            return;
         }
 
         if self.scene.player.char.is_dead {
@@ -172,6 +192,37 @@ impl Game {
             }
 
             self.scene.release_waiting_enemies();
+        }
+    }
+
+    fn start_location_switch(&mut self, next_map: MapId) {
+        self.pending_map = Some(next_map);
+        self.location_switch.start();
+
+        self.time_manager.time_slowed = false;
+        self.camera_manager.set_time_slow_active(false);
+        self.camera_manager
+            .update_time_slow(self.time_manager.real_dt);
+    }
+
+    fn update_location_switch(&mut self) {
+        // Геймплей замирает: за помехами всё равно ничего не видно,
+        // а игрок не должен получить урон в момент смены локации.
+        self.time_manager.time_slowed = false;
+        self.camera_manager.set_time_slow_active(false);
+        self.camera_manager
+            .update_time_slow(self.time_manager.real_dt);
+        self.time_manager
+            .update_effects(&self.scene.player.char, 0.0);
+        self.audio_manager.update(&self.time_manager);
+
+        if self.location_switch.update(self.time_manager.real_dt) {
+            if let Some(next_map) = self.pending_map.take() {
+                self.scene.switch_map(next_map);
+                self.time_manager.clear_transients();
+                self.virtual_cursor.reset(self.input.raw_aim_world_pos);
+                self.apply_map_changed();
+            }
         }
     }
 
@@ -336,6 +387,12 @@ impl Game {
         }
 
         self.display.draw_bars();
+
+        // Помехи переключения локации рисуются поверх всего, включая HUD и курсор.
+        if self.location_switch.is_active() {
+            self.location_switch.draw();
+            return;
+        }
 
         if self.ui_manager.game_state == GameState::Dialogue {
             return;
